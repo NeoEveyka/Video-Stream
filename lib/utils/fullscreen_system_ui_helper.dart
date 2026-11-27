@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import '../services/app_media_kit_video_player.dart';
 /// during entering and exiting fullscreen, which is the primary cause of UI freezing/lag.
 class FullscreenSystemUiHelper {
   static SystemUiMode? _lastMode;
+  static Timer? _exitOrientationTimer;
 
   /// High-accuracy, real-time portrait video detector that checks MPV engine dimensions,
   /// controller values, aspect ratios, model metadata, and shorts/reels tags.
@@ -109,6 +111,10 @@ class FullscreenSystemUiHelper {
   /// Sets initial orientation to match video stream naturally, while enabling
   /// sensor rotation so the user is never trapped in a locked orientation.
   static Future<void> enterFullscreen({required bool isPortrait}) async {
+    _exitOrientationTimer?.cancel();
+    _exitOrientationTimer = null;
+    _lastMode = null;
+
     final orientations = isPortrait
         ? const [
             DeviceOrientation.portraitUp,
@@ -135,6 +141,9 @@ class FullscreenSystemUiHelper {
   /// Smoothly restores normal screen portrait mode with edge-to-edge system UI,
   /// then re-enables sensor detection for seamless YouTube-like auto-rotation.
   static Future<void> exitFullscreen() async {
+    _exitOrientationTimer?.cancel();
+    _lastMode = null;
+
     await setSystemUiMode(SystemUiMode.edgeToEdge);
     await setPreferredOrientations(const [
       DeviceOrientation.portraitUp,
@@ -150,7 +159,7 @@ class FullscreenSystemUiHelper {
       );
     } catch (_) {}
     // Once smoothly back in portrait, re-enable sensor rotation for auto-fullscreen
-    Future.delayed(const Duration(milliseconds: 600), () {
+    _exitOrientationTimer = Timer(const Duration(milliseconds: 600), () {
       setPreferredOrientations(const [
         DeviceOrientation.portraitUp,
         DeviceOrientation.landscapeLeft,

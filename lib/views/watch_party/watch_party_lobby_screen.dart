@@ -212,6 +212,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
     final textMuted = isDark ? theme.textMutedColor : const Color(0xFF8C827A);
     final textSecondary = isDark ? theme.textSecondaryColor : const Color(0xFF5B3925);
     final inputBgColor = isDark ? theme.secondaryBackgroundColor : const Color(0xFFFBF9F6);
+    final highlightColor = theme.primaryColor;
 
     // STRICTLY show only genuinely active, non-ended, public parties
     final activePublicParties = partyProvider.publicParties
@@ -301,6 +302,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                 borderColor: borderColor,
                 textPrimary: textPrimary,
                 textMuted: textMuted,
+                highlightColor: highlightColor,
               ),
               const SizedBox(height: 18),
 
@@ -312,6 +314,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                 textPrimary: textPrimary,
                 textMuted: textMuted,
                 inputBgColor: inputBgColor,
+                highlightColor: highlightColor,
               ),
               const SizedBox(height: 26),
 
@@ -454,6 +457,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
     required Color borderColor,
     required Color textPrimary,
     required Color textMuted,
+    required Color highlightColor,
   }) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -471,6 +475,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
             borderColor: borderColor,
             textPrimary: textPrimary,
             textMuted: textMuted,
+            highlightColor: highlightColor,
             onTap: () => setState(() => _selectedActionIndex = 0),
           ),
           const SizedBox(width: 8),
@@ -486,6 +491,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
             borderColor: borderColor,
             textPrimary: textPrimary,
             textMuted: textMuted,
+            highlightColor: highlightColor,
             onTap: () {
               setState(() => _selectedActionIndex = 1);
               showWatchPartyQrSheet(
@@ -510,6 +516,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
             borderColor: borderColor,
             textPrimary: textPrimary,
             textMuted: textMuted,
+            highlightColor: highlightColor,
             onTap: () {
               setState(() => _selectedActionIndex = 2);
               _scrollToPublicParties();
@@ -523,12 +530,12 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
               decoration: BoxDecoration(
-                color: isDark ? AppColors.primary : const Color(0xFF5B3925),
+                color: highlightColor,
                 borderRadius: BorderRadius.circular(22),
                 boxShadow: [
                   BoxShadow(
-                    color: (isDark ? AppColors.primary : const Color(0xFF5B3925)).withValues(alpha: 0.25),
-                    blurRadius: 6,
+                    color: highlightColor.withValues(alpha: 0.3),
+                    blurRadius: 8,
                     offset: const Offset(0, 2),
                   ),
                 ],
@@ -564,6 +571,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
     required Color borderColor,
     required Color textPrimary,
     required Color textMuted,
+    required Color highlightColor,
     required VoidCallback onTap,
   }) {
     return GestureDetector(
@@ -572,16 +580,16 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF0084FF) : cardBgColor,
+          color: isSelected ? highlightColor : cardBgColor,
           borderRadius: BorderRadius.circular(22),
           border: Border.all(
-            color: isSelected ? const Color(0xFF0084FF) : borderColor,
+            color: isSelected ? highlightColor : borderColor,
           ),
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: const Color(0xFF0084FF).withValues(alpha: 0.25),
-                    blurRadius: 6,
+                    color: highlightColor.withValues(alpha: 0.28),
+                    blurRadius: 7,
                     offset: const Offset(0, 2),
                   ),
                 ]
@@ -616,6 +624,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
     required Color textPrimary,
     required Color textMuted,
     required Color inputBgColor,
+    required Color highlightColor,
   }) {
     return Container(
       decoration: BoxDecoration(
@@ -658,7 +667,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                   style: GoogleFonts.inter(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: const Color(0xFF0084FF),
+                    color: highlightColor,
                   ),
                 ),
               ),
@@ -671,28 +680,35 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
             decoration: BoxDecoration(
               color: inputBgColor,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: borderColor),
+              border: Border.all(
+                color: _codeController.text.isNotEmpty ? highlightColor : borderColor,
+                width: _codeController.text.isNotEmpty ? 1.5 : 1,
+              ),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: Row(
               children: [
-                Icon(Icons.link_rounded, size: 20, color: textMuted),
+                Icon(Icons.pin_rounded, size: 20, color: _codeController.text.isNotEmpty ? highlightColor : textMuted),
                 const SizedBox(width: 10),
                 Expanded(
                   child: TextField(
                     controller: _codeController,
                     keyboardType: TextInputType.number,
                     maxLength: 6,
+                    cursorColor: highlightColor,
                     onChanged: (_) => setState(() {}),
-                    style: GoogleFonts.inter(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                    style: GoogleFonts.outfit(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 3.0,
                       color: textPrimary,
                     ),
                     decoration: InputDecoration(
-                      hintText: "Enter 6-digit code (e.g. 123456)",
+                      hintText: "Enter 6-digit PIN",
                       hintStyle: GoogleFonts.inter(
                         fontSize: 13.5,
+                        letterSpacing: 0,
+                        fontWeight: FontWeight.normal,
                         color: textMuted,
                       ),
                       counterText: "",
@@ -721,9 +737,9 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                   ? null
                   : () => _handleJoinRoom(roomCode: _codeController.text),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0084FF),
+                backgroundColor: highlightColor,
                 foregroundColor: Colors.white,
-                disabledBackgroundColor: const Color(0xFF0084FF).withValues(alpha: 0.6),
+                disabledBackgroundColor: highlightColor.withValues(alpha: 0.6),
                 elevation: 0,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
               ),
@@ -789,11 +805,11 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                     style: GoogleFonts.inter(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: const Color(0xFF0084FF),
+                      color: AppColors.primary,
                     ),
                   ),
                   const SizedBox(width: 2),
-                  const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF0084FF)),
+                  Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.primary),
                 ],
               ),
             ),
@@ -1057,7 +1073,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                     style: GoogleFonts.inter(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: isDark ? const Color(0xFF60A5FA) : const Color(0xFF5B3925),
+                      color: isDark ? AppColors.primary : const Color(0xFF5B3925),
                     ),
                   ),
                 ),
@@ -1073,10 +1089,10 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                 onPressed: onCardAction,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: isLive
-                      ? (isDark ? const Color(0xFF0084FF).withValues(alpha: 0.22) : const Color(0xFFEBF5FF))
+                      ? (isDark ? AppColors.primary.withValues(alpha: 0.22) : AppColors.primary.withValues(alpha: 0.12))
                       : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF3F4F6)),
                   foregroundColor: isLive
-                      ? (isDark ? const Color(0xFF60A5FA) : const Color(0xFF0084FF))
+                      ? AppColors.primary
                       : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569)),
                   elevation: 0,
                   padding: EdgeInsets.zero,
@@ -1089,7 +1105,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                       Icon(
                         Icons.lock_rounded,
                         size: 12,
-                        color: isDark ? const Color(0xFF60A5FA) : const Color(0xFF0084FF),
+                        color: AppColors.primary,
                       ),
                       const SizedBox(width: 4),
                     ] else if (!isLive) ...[
@@ -1186,14 +1202,14 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
               onTap: () => partyProvider.refreshParties(),
               child: Row(
                 children: [
-                  const Icon(Icons.refresh_rounded, size: 16, color: Color(0xFF0084FF)),
+                  Icon(Icons.refresh_rounded, size: 16, color: AppColors.primary),
                   const SizedBox(width: 4),
                   Text(
                     "Refresh",
                     style: GoogleFonts.inter(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: const Color(0xFF0084FF),
+                      color: AppColors.primary,
                     ),
                   ),
                 ],
@@ -1341,17 +1357,17 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
             width: 56,
             height: 56,
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF0084FF).withValues(alpha: 0.15) : const Color(0xFFEFF6FF),
+              color: isDark ? AppColors.primary.withValues(alpha: 0.15) : AppColors.primary.withValues(alpha: 0.08),
               shape: BoxShape.circle,
               border: Border.all(
-                color: isDark ? const Color(0xFF0084FF).withValues(alpha: 0.3) : const Color(0xFFDBEAFE),
+                color: isDark ? AppColors.primary.withValues(alpha: 0.3) : AppColors.primary.withValues(alpha: 0.25),
                 width: 1.5,
               ),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.sensors_rounded,
               size: 26,
-              color: Color(0xFF0084FF),
+              color: AppColors.primary,
             ),
           ),
           const SizedBox(height: 14),
@@ -1385,13 +1401,13 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                   _selectedCategoryFilter = 'All';
                 });
               },
-              icon: const Icon(Icons.refresh_rounded, size: 16, color: Color(0xFF0084FF)),
+              icon: Icon(Icons.refresh_rounded, size: 16, color: AppColors.primary),
               label: Text(
                 "Reset Filters",
                 style: GoogleFonts.inter(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: const Color(0xFF0084FF),
+                  color: AppColors.primary,
                 ),
               ),
             )
@@ -1407,7 +1423,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                 ),
               ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0084FF),
+                backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
@@ -1433,10 +1449,10 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF0084FF) : cardBgColor,
+          color: isSelected ? AppColors.primary : cardBgColor,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isSelected ? const Color(0xFF0084FF) : borderColor,
+            color: isSelected ? AppColors.primary : borderColor,
           ),
         ),
         child: Text(
@@ -1659,9 +1675,9 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
               onPressed: () => _onJoinPartyCard(party),
               style: ElevatedButton.styleFrom(
                 backgroundColor: isDark
-                    ? const Color(0xFF0084FF).withValues(alpha: 0.22)
-                    : const Color(0xFFEBF5FF),
-                foregroundColor: isDark ? const Color(0xFF60A5FA) : const Color(0xFF0084FF),
+                    ? AppColors.primary.withValues(alpha: 0.22)
+                    : AppColors.primary.withValues(alpha: 0.12),
+                foregroundColor: AppColors.primary,
                 elevation: 0,
                 padding: EdgeInsets.zero,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),

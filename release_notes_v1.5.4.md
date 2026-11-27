@@ -7,3 +7,4 @@
 - 🛡️ **Native Libmpv / MediaKit R8 Rules:** Added dedicated ProGuard and R8 full-mode keep rules for MediaKit and libmpv video subsystems, guaranteeing rock-solid stability and zero reflection regressions.
 - 🎬 **Mydesi Fast-Path Media Engine:** Integrated dedicated high-speed client-side and shielded proxy extraction for Mydesi streams and plugins.
 - 🔄 **Seamless v1.5.4 In-App Auto-Update:** Synchronized Cloudflare D1 / Worker release endpoints with direct GitHub CDN binary mirrors for instant one-tap background updating.
+

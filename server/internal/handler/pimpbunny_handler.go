@@ -342,6 +342,13 @@ func (h *PimpBunnyHandler) remember(page, quality, direct string) {
 	}
 	key := strings.ToLower(page) + "|" + strings.ToLower(quality)
 	h.mu.Lock()
+	if len(h.cache) >= 512 {
+		for k, entry := range h.cache {
+			if time.Since(entry.verifiedAt) >= pbResolveTTL {
+				delete(h.cache, k)
+			}
+		}
+	}
 	h.cache[key] = pbRelayState{direct: direct, verifiedAt: time.Now()}
 	h.mu.Unlock()
 }

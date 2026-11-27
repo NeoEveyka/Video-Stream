@@ -366,7 +366,7 @@ async def extract_media_info(request: Request, url: str = Query(..., description
                 title = first_line
 
         original_title = title
-        title_en = translate_to_english(title)
+        title_en = await asyncio.to_thread(translate_to_english, title)
 
         return {
             "success": True,

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -65,27 +66,36 @@ func (h *ExtractHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	isUniversalOnly := strings.HasPrefix(r.URL.Path, "/api/universal")
+	cacheKey := targetURL
+	if isUniversalOnly {
+		cacheKey = "universal:" + targetURL
+	}
+
 	// 1. Instant Cache Hit (<0.1ms)
 	if !forceRefresh {
-		if cached, found := h.cache.Get(targetURL); found {
+		if cached, found := h.cache.Get(cacheKey); found {
+			out := qualifyExtractResponse(r, cached)
 			elapsed := time.Since(start).Milliseconds()
 			w.Header().Set("X-Cache", "HIT")
 			w.Header().Set("X-Response-Time-Ms", fmt.Sprintf("%d", elapsed))
 			log.Printf("⚡ [Extract CACHE HIT] in %dms: %s", elapsed, targetURL)
-			_ = json.NewEncoder(w).Encode(cached)
+			_ = json.NewEncoder(w).Encode(out)
 			return
 		}
 	} else {
-		h.cache.Delete(targetURL)
+		h.cache.Delete(cacheKey)
 	}
 
-	// 2. Perform Singleflight Coalesced Extraction
-	isUniversalOnly := strings.HasPrefix(r.URL.Path, "/api/universal")
-	resp, err, shared := h.cache.Do(targetURL, func() (*models.ExtractResponse, error) {
+	// 2. Perform Singleflight Coalesced Extraction using a decoupled context
+	// so one client disconnecting does not cancel extraction for other coalesced callers.
+	resp, err, shared := h.cache.Do(cacheKey, func() (*models.ExtractResponse, error) {
+		extractCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
 		if isUniversalOnly {
-			return h.router.ExtractUniversal(r.Context(), targetURL)
+			return h.router.ExtractUniversal(extractCtx, targetURL)
 		}
-		return h.router.ExtractWithContext(r.Context(), targetURL)
+		return h.router.ExtractWithContext(extractCtx, targetURL)
 	})
 
 	elapsed := time.Since(start).Milliseconds()
@@ -104,48 +114,10 @@ func (h *ExtractHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. Resolve relative playable and thumbnail URLs to fully qualified URLs
+	// 3. Cache the raw host-independent response, then qualify URLs on a per-request copy
 	if resp != nil && resp.Success {
-		scheme := "https"
-		if proto := r.Header.Get("X-Forwarded-Proto"); proto != "" {
-			scheme = proto
-		} else if r.TLS == nil {
-			scheme = "http"
-		}
-		// Rewrite relative or internal loopback URLs to public server hostname
-		if strings.HasPrefix(resp.PlayableURL, "/") {
-			resp.PlayableURL = fmt.Sprintf("%s://%s%s", scheme, r.Host, resp.PlayableURL)
-		} else if strings.Contains(resp.PlayableURL, "127.0.0.1") || strings.Contains(resp.PlayableURL, "localhost") {
-			if u, err := url.Parse(resp.PlayableURL); err == nil && u.Path != "" {
-				resp.PlayableURL = fmt.Sprintf("%s://%s%s", scheme, r.Host, u.RequestURI())
-			}
-		}
-
-		if strings.HasPrefix(resp.ThumbnailURL, "/") {
-			resp.ThumbnailURL = fmt.Sprintf("%s://%s%s", scheme, r.Host, resp.ThumbnailURL)
-		} else if strings.Contains(resp.ThumbnailURL, "127.0.0.1") || strings.Contains(resp.ThumbnailURL, "localhost") {
-			if u, err := url.Parse(resp.ThumbnailURL); err == nil && u.Path != "" {
-				resp.ThumbnailURL = fmt.Sprintf("%s://%s%s", scheme, r.Host, u.RequestURI())
-			}
-		}
-
-		if resp.Subtitles != nil {
-			for k, subURL := range resp.Subtitles {
-				if strings.HasPrefix(subURL, "/") {
-					resp.Subtitles[k] = fmt.Sprintf("%s://%s%s", scheme, r.Host, subURL)
-				}
-			}
-		}
-
-		if resp.Qualities != nil {
-			for k, qURL := range resp.Qualities {
-				if strings.HasPrefix(qURL, "/") {
-					resp.Qualities[k] = fmt.Sprintf("%s://%s%s", scheme, r.Host, qURL)
-				}
-			}
-		}
-
-		h.cache.Set(targetURL, resp)
+		h.cache.Set(cacheKey, resp)
+		resp = qualifyExtractResponse(r, resp)
 		if shared {
 			w.Header().Set("X-Cache", "COALESCED")
 		} else {
@@ -155,4 +127,51 @@ func (h *ExtractHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+// qualifyExtractResponse returns a shallow-cloned ExtractResponse with relative or
+// loopback URLs rewritten to the current request's public scheme and host.
+func qualifyExtractResponse(r *http.Request, src *models.ExtractResponse) *models.ExtractResponse {
+	if src == nil {
+		return nil
+	}
+	out := *src
+
+	scheme := "https"
+	if proto := r.Header.Get("X-Forwarded-Proto"); proto != "" {
+		scheme = proto
+	} else if r.TLS == nil {
+		scheme = "http"
+	}
+
+	rewriteURL := func(raw string) string {
+		if strings.HasPrefix(raw, "/") {
+			return fmt.Sprintf("%s://%s%s", scheme, r.Host, raw)
+		}
+		if strings.Contains(raw, "127.0.0.1") || strings.Contains(raw, "localhost") {
+			if u, err := url.Parse(raw); err == nil && u.Path != "" {
+				return fmt.Sprintf("%s://%s%s", scheme, r.Host, u.RequestURI())
+			}
+		}
+		return raw
+	}
+
+	out.PlayableURL = rewriteURL(src.PlayableURL)
+	out.ThumbnailURL = rewriteURL(src.ThumbnailURL)
+
+	if src.Subtitles != nil {
+		out.Subtitles = make(map[string]string, len(src.Subtitles))
+		for k, subURL := range src.Subtitles {
+			out.Subtitles[k] = rewriteURL(subURL)
+		}
+	}
+
+	if src.Qualities != nil {
+		out.Qualities = make(map[string]string, len(src.Qualities))
+		for k, qURL := range src.Qualities {
+			out.Qualities[k] = rewriteURL(qURL)
+		}
+	}
+
+	return &out
 }

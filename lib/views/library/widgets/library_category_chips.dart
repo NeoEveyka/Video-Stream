@@ -6,19 +6,19 @@ import '../../../utils/constants.dart';
 /// Compact, horizontal category selector bar for filtering views in Library Screen
 class LibraryCategoryChips extends StatelessWidget {
   final String activeCategory;
+  final int albumCount;
   final int recentCount;
   final int bookmarkCount;
   final int likedCount;
-  final int pluginCount;
   final ValueChanged<String> onCategorySelected;
 
   const LibraryCategoryChips({
     super.key,
     required this.activeCategory,
+    this.albumCount = 0,
     required this.recentCount,
     required this.bookmarkCount,
     this.likedCount = 0,
-    required this.pluginCount,
     required this.onCategorySelected,
   });
 
@@ -27,39 +27,33 @@ class LibraryCategoryChips extends StatelessWidget {
     final categories = [
       {
         'id': 'hub',
-        'label': 'Overview',
+        'label': 'All Library',
         'icon': Icons.dashboard_rounded,
         'count': null,
+      },
+      {
+        'id': 'albums',
+        'label': 'Albums',
+        'icon': Icons.collections_bookmark_rounded,
+        'count': albumCount,
+      },
+      {
+        'id': 'bookmarks',
+        'label': 'Saved',
+        'icon': Icons.bookmark_rounded,
+        'count': bookmarkCount,
+      },
+      {
+        'id': 'recent',
+        'label': 'My Uploads',
+        'icon': Icons.video_collection_rounded,
+        'count': recentCount,
       },
       {
         'id': 'liked',
         'label': 'Liked',
         'icon': Icons.thumb_up_alt_rounded,
         'count': likedCount,
-      },
-      {
-        'id': 'recent',
-        'label': 'Recent',
-        'icon': Icons.video_collection_rounded,
-        'count': recentCount,
-      },
-      {
-        'id': 'bookmarks',
-        'label': 'Bookmarks',
-        'icon': Icons.bookmark_rounded,
-        'count': bookmarkCount,
-      },
-      {
-        'id': 'plugins',
-        'label': 'Plugins',
-        'icon': Icons.extension_rounded,
-        'count': pluginCount,
-      },
-      {
-        'id': 'party',
-        'label': 'Watch Party',
-        'icon': Icons.group_work_rounded,
-        'count': null,
       },
     ];
 

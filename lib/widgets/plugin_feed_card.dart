@@ -418,13 +418,27 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
           duration: const Duration(milliseconds: 200),
           margin: EdgeInsets.only(bottom: inGrid ? 0 : 16),
           decoration: BoxDecoration(
-            color: theme.cardBgColor,
+            gradient: LinearGradient(
+              colors: !theme.isLightTheme
+                  ? [
+                      theme.cardBgColor.withValues(alpha: 0.94),
+                      const Color(0xFF111422).withValues(alpha: 0.96),
+                    ]
+                  : [
+                      Colors.white.withValues(alpha: 0.96),
+                      const Color(0xFFF8FAFC).withValues(alpha: 0.98),
+                    ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: _isHovered
                   ? accent.withValues(alpha: 0.85)
-                  : theme.glassBorderColor.withValues(alpha: 0.45),
-              width: _isHovered ? 1.2 : 0.9,
+                  : (!theme.isLightTheme
+                      ? Colors.white.withValues(alpha: 0.13)
+                      : theme.glassBorderColor.withValues(alpha: 0.70)),
+              width: _isHovered ? 1.3 : 1.0,
             ),
             boxShadow: [
               if (_isHovered)
@@ -684,8 +698,8 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     }
     return FastNetworkImage(
       imageUrl: imageUrl,
-      fit: BoxFit.cover,
-      showFullWithBlur: false,
+      fit: BoxFit.contain,
+      showFullWithBlur: true,
       memCacheWidth: 480,
     );
   }

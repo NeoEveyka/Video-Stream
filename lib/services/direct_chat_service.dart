@@ -4054,9 +4054,11 @@ class DirectChatService {
         debugPrint("sendDirectMessageCloud error: $e");
       }
 
+      bool relaySent = false;
       try {
         if (relay.isConnected) {
           relay.sendChatMessage(replyMsg);
+          relaySent = true;
         } else {
           unawaited(relay.connect(activeSender).then((_) {
             if (relay.isConnected) {
@@ -4066,8 +4068,8 @@ class DirectChatService {
         }
       } catch (_) {}
 
-      debugPrint("✅ Quick Reply dispatched: cloudSuccess=$cloudSuccess, text: $replyText");
-      return cloudSuccess || true;
+      debugPrint("✅ Quick Reply dispatched: cloudSuccess=$cloudSuccess, relaySent=$relaySent, text: $replyText");
+      return cloudSuccess || relaySent;
     } catch (e) {
       debugPrint("❌ sendQuickReplyFromNotification error: $e");
       return false;

@@ -14,7 +14,12 @@ import { connect } from "cloudflare:sockets";
 
 const DEFAULT_JWT_SECRET = "linkstream_cf_edge_jwt_secret_key_2026_secure";
 const ADMIN_MASTER_PIN = "9900";
-const ADMIN_AUTHORIZED_EMAILS = ["baniarohan009@gmail.com", "jupiterbania009@gmail.com", "heyeveyka@gmail.com"];
+const ADMIN_AUTHORIZED_EMAILS = [
+  "jupiterbania472@gmail.com",
+  "jupiterbania009@gmail.com",
+  "baniarohan009@gmail.com",
+  "heyeveyka@gmail.com"
+];
 
 function getJwtSecret(env) {
   return env?.JWT_SECRET || DEFAULT_JWT_SECRET;
@@ -1220,7 +1225,7 @@ function renderAdminHTML(origin) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CNEVOZ Cloudflare D1 Admin Portal</title>
+  <title>CNEVOZ — 4K Stream Engine, Watch Party & Private E2EE Chat</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -1256,32 +1261,35 @@ function renderAdminHTML(origin) {
     }
   </script>
   <style>
+    html {
+      scroll-behavior: smooth;
+    }
     body {
       background-color: #070b14;
       background-image: 
-        radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.15) 0px, transparent 50%),
-        radial-gradient(at 100% 0%, rgba(236, 72, 153, 0.12) 0px, transparent 50%),
-        radial-gradient(at 50% 100%, rgba(6, 182, 212, 0.12) 0px, transparent 50%);
+        radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.18) 0px, transparent 50%),
+        radial-gradient(at 100% 0%, rgba(236, 72, 153, 0.14) 0px, transparent 50%),
+        radial-gradient(at 50% 100%, rgba(6, 182, 212, 0.14) 0px, transparent 50%);
       background-attachment: fixed;
       color: #f8fafc;
     }
     .glass-panel {
-      background: rgba(15, 23, 42, 0.65);
+      background: rgba(15, 23, 42, 0.75);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
       border: 1px solid rgba(255, 255, 255, 0.08);
       box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.7);
     }
     .glass-card {
-      background: rgba(30, 41, 59, 0.45);
+      background: rgba(30, 41, 59, 0.5);
       backdrop-filter: blur(12px);
-      border: 1px solid rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.07);
       transition: all 0.25s ease;
     }
     .glass-card:hover {
-      border-color: rgba(99, 102, 241, 0.4);
-      transform: translateY(-2px);
-      box-shadow: 0 12px 24px -10px rgba(99, 102, 241, 0.3);
+      border-color: rgba(99, 102, 241, 0.5);
+      transform: translateY(-3px);
+      box-shadow: 0 14px 28px -10px rgba(99, 102, 241, 0.35);
     }
     .glow-btn {
       background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #d946ef 100%);
@@ -1289,8 +1297,27 @@ function renderAdminHTML(origin) {
       transition: all 0.3s ease;
     }
     .glow-btn:hover {
-      box-shadow: 0 0 30px rgba(139, 92, 246, 0.7);
+      box-shadow: 0 0 32px rgba(139, 92, 246, 0.75);
       transform: scale(1.02);
+    }
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-7px); }
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 15px rgba(99, 102, 241, 0.35); }
+      50% { box-shadow: 0 0 32px rgba(168, 85, 247, 0.65); }
+    }
+    .animate-float {
+      animation: floatSlow 4s ease-in-out infinite;
+    }
+    .glow-pulse {
+      animation: pulseGlow 3s infinite;
+    }
+    .text-gradient {
+      background: linear-gradient(135deg, #818cf8 0%, #c084fc 50%, #f472b6 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
     }
     ::-webkit-scrollbar {
       width: 6px;
@@ -1306,50 +1333,770 @@ function renderAdminHTML(origin) {
     ::-webkit-scrollbar-thumb:hover {
       background: rgba(99, 102, 241, 0.8);
     }
+    #mainApp {
+      display: none !important;
+    }
+    #mainApp.admin-active {
+      display: flex !important;
+    }
+    .tab-pane {
+      display: none;
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+    .tab-pane.active {
+      display: block;
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .demo-view { display: none; }
+    .demo-view.active { display: block; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .tab-pane.active {
+      animation: fadeSlideIn 0.35s ease forwards;
+    }
+    .seg-tab-btn.active-tab {
+      background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+      color: #fff;
+      box-shadow: 0 4px 14px -2px rgba(99, 102, 241, 0.45);
+    }
+    .dock-btn.active-dock {
+      color: #818cf8;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col font-sans selection:bg-indigo-500 selection:text-white">
 
-  <!-- AUTH MODAL (WHEN NOT LOGGED IN) -->
-  <div id="authModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md transition-all">
-    <div class="glass-panel w-full max-w-md p-8 rounded-3xl relative overflow-hidden border border-indigo-500/30">
-      <div class="absolute -right-16 -top-16 w-36 h-36 bg-indigo-500/30 rounded-full blur-3xl pointer-events-none"></div>
-      <div class="absolute -left-16 -bottom-16 w-36 h-36 bg-fuchsia-500/20 rounded-full blur-3xl pointer-events-none"></div>
+  <!-- ======================================================== -->
+  <!-- PUBLIC SHOWCASE & USER PORTAL (PROPER STRUCTURED MOBILE UI)-->
+  <!-- ======================================================== -->
+  <div id="publicShowcase" class="flex-1 flex flex-col min-h-screen pb-24 md:pb-12">
+    
+    <!-- STICKY TOP NAVIGATION BAR -->
+    <header class="sticky top-0 z-40 bg-slate-950/90 backdrop-blur-xl border-b border-slate-800/80 px-4 py-3 sm:px-8 transition-all">
+      <div class="max-w-5xl mx-auto flex items-center justify-between">
+        <!-- BRAND -->
+        <a href="javascript:switchShowcaseTab('features')" class="flex items-center gap-2.5 group">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-500 via-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-500/30 text-white text-base group-hover:scale-105 transition-all">
+            <i class="fa-solid fa-play"></i>
+          </div>
+          <div>
+            <div class="font-extrabold text-white text-base tracking-wider flex items-center gap-1.5">
+              CNEVOZ
+              <span class="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+                v1.5.4
+              </span>
+            </div>
+            <div class="text-[10px] text-slate-400 hidden sm:block">Universal Stream Engine & E2EE Chat</div>
+          </div>
+        </a>
 
-      <div class="text-center mb-8">
-        <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-500/30 text-white text-2xl">
-          <i class="fa-solid fa-shield-halved"></i>
+        <!-- TOP ACTIONS -->
+        <div class="flex items-center gap-2">
+          <!-- Direct download pill -->
+          <a id="navDownloadBtn" href="https://github.com/NeoEveyka/EV-Public/releases/download/v1.5.4/CNEVOZ-v1.5.4.apk" class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-indigo-600/30 transition-all hover:scale-105">
+            <i class="fa-solid fa-download"></i>
+            <span>Download APK</span>
+          </a>
+
+          <!-- User / Admin State Container -->
+          <div id="navAuthState">
+            <!-- Dynamically populated: Sign In button OR User Chip OR Admin Portal button -->
+          </div>
         </div>
-        <h1 class="text-2xl font-bold tracking-tight text-white">CNEVOZ Admin Portal</h1>
-        <p class="text-xs text-slate-400 mt-1">Cloudflare D1 Serverless Database & System Control</p>
+      </div>
+    </header>
+
+    <!-- HERO SECTION -->
+    <section class="relative px-4 pt-6 pb-6 sm:pt-10 sm:pb-8 max-w-4xl mx-auto w-full text-center">
+      <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 text-[11px] font-semibold mb-3 animate-float">
+        <i class="fa-solid fa-sparkles text-amber-400"></i>
+        <span>Universal 4K Player • Private E2EE Chat • Watch Party</span>
       </div>
 
-      <form id="adminLoginForm" onsubmit="handleAdminLogin(event)" class="space-y-4">
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">Master Admin PIN or Token</label>
-          <div class="relative">
-            <input type="password" id="adminPinInput" placeholder="Enter PIN (e.g. 9900)" required 
-              class="w-full bg-slate-900/80 border border-slate-700/80 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 text-center text-xl tracking-widest font-mono transition-all">
-            <button type="button" onclick="togglePinVisibility()" class="absolute right-3 top-3.5 text-slate-400 hover:text-white">
-              <i id="pinToggleIcon" class="fa-regular fa-eye"></i>
+      <h1 class="text-2xl sm:text-4xl md:text-5xl font-black text-white tracking-tight leading-tight mb-2">
+        Stream Anything.<br>
+        <span class="text-gradient">Watch Together in Private.</span>
+      </h1>
+
+      <p class="text-xs sm:text-sm text-slate-300 max-w-xl mx-auto leading-relaxed mb-5 px-2">
+        Ultra-fast hardware-accelerated 4K playback, frame-perfect synchronized watch parties with friends, and zero-knowledge encrypted messaging — built into a modern, native Android app with zero annoying ads.
+      </p>
+
+      <!-- HERO BUTTONS (MOBILE FIRST DUAL ROW) -->
+      <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 max-w-sm mx-auto">
+        <a id="heroDownloadBtn" href="https://github.com/NeoEveyka/EV-Public/releases/download/v1.5.4/CNEVOZ-v1.5.4.apk" class="w-full sm:w-auto px-6 py-3 rounded-xl glow-btn text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/30 glow-pulse">
+          <i class="fa-solid fa-download"></i>
+          <span>Direct Download APK (Latest)</span>
+        </a>
+        <button onclick="switchShowcaseTab('auth')" class="w-full sm:w-auto px-5 py-3 rounded-xl glass-panel hover:bg-slate-800 text-slate-200 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 border border-slate-700 transition-all">
+          <i class="fa-solid fa-user-lock text-indigo-400"></i>
+          <span>Sign In / Register</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- PROPER STRUCTURED APP TAB SWITCHER (MOBILE-FIRST SEGMENTED BAR) -->
+    <div class="px-4 mb-6 sticky top-14 z-30 max-w-xl mx-auto w-full">
+      <div class="p-1.5 rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-800/90 shadow-2xl flex items-center justify-between text-xs font-bold overflow-x-auto no-scrollbar gap-1">
+        <button onclick="switchShowcaseTab('features')" id="seg-features" class="seg-tab-btn flex-1 py-2 px-2.5 rounded-xl text-white bg-gradient-to-r from-indigo-600 to-purple-600 shadow-md shadow-indigo-600/30 flex items-center justify-center gap-1.5 transition-all whitespace-nowrap">
+          <i class="fa-solid fa-bolt"></i>
+          <span>Features</span>
+        </button>
+        <button onclick="switchShowcaseTab('security')" id="seg-security" class="seg-tab-btn flex-1 py-2 px-2.5 rounded-xl text-slate-400 hover:text-white flex items-center justify-center gap-1.5 transition-all whitespace-nowrap">
+          <i class="fa-solid fa-shield-halved"></i>
+          <span>Security</span>
+        </button>
+        <button onclick="switchShowcaseTab('howitworks')" id="seg-howitworks" class="seg-tab-btn flex-1 py-2 px-2.5 rounded-xl text-slate-400 hover:text-white flex items-center justify-center gap-1.5 transition-all whitespace-nowrap">
+          <i class="fa-solid fa-gears"></i>
+          <span>Guide</span>
+        </button>
+        <button onclick="switchShowcaseTab('download')" id="seg-download" class="seg-tab-btn flex-1 py-2 px-2.5 rounded-xl text-slate-400 hover:text-white flex items-center justify-center gap-1.5 transition-all whitespace-nowrap">
+          <i class="fa-solid fa-download"></i>
+          <span>Download</span>
+        </button>
+        <button onclick="switchShowcaseTab('auth')" id="seg-auth" class="seg-tab-btn flex-1 py-2 px-2.5 rounded-xl text-slate-400 hover:text-white flex items-center justify-center gap-1.5 transition-all whitespace-nowrap">
+          <i class="fa-solid fa-user"></i>
+          <span>Account</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- MAIN STRUCTURED CONTENT CONTAINER -->
+    <main class="flex-1 max-w-4xl mx-auto w-full px-4">
+
+      <!-- ============================================== -->
+      <!-- TAB 1: FEATURES & INTERACTIVE APP SIMULATOR     -->
+      <!-- ============================================== -->
+      <div id="tabPane-features" class="tab-pane active space-y-6">
+        
+        <!-- INTERACTIVE LIVE APP PREVIEW CARD -->
+        <div class="glass-panel p-5 sm:p-6 rounded-3xl border border-indigo-500/30 relative overflow-hidden">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-400">Live Interactive Demo</div>
+              <h3 class="text-lg font-bold text-white">CNEVOZ Android App Interface</h3>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono font-bold flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+              Live Preview
+            </span>
+          </div>
+
+          <!-- DEMO SWITCHER PILLS -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+            <button onclick="switchAppDemo('player')" id="demoBtn-player" class="demo-pill py-2 px-3 rounded-xl bg-indigo-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all">
+              <i class="fa-solid fa-film"></i>
+              <span>4K Player</span>
+            </button>
+            <button onclick="switchAppDemo('chat')" id="demoBtn-chat" class="demo-pill py-2 px-3 rounded-xl bg-slate-900 border border-slate-700 text-slate-400 hover:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all">
+              <i class="fa-solid fa-lock"></i>
+              <span>E2EE Chat</span>
+            </button>
+            <button onclick="switchAppDemo('party')" id="demoBtn-party" class="demo-pill py-2 px-3 rounded-xl bg-slate-900 border border-slate-700 text-slate-400 hover:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all">
+              <i class="fa-solid fa-users"></i>
+              <span>Watch Party</span>
+            </button>
+            <button onclick="switchAppDemo('vault')" id="demoBtn-vault" class="demo-pill py-2 px-3 rounded-xl bg-slate-900 border border-slate-700 text-slate-400 hover:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all">
+              <i class="fa-solid fa-vault"></i>
+              <span>Vault</span>
             </button>
           </div>
-          <p class="text-[11px] text-slate-400 mt-1.5 flex items-center gap-1">
-            <i class="fa-solid fa-key text-indigo-400"></i> Default PIN: <code class="text-indigo-300 font-mono">9900</code>
-          </p>
+
+          <!-- PHONE SCREEN CONTAINER (SIMULATOR) -->
+          <div class="rounded-2xl bg-slate-950 border border-slate-800 p-4 shadow-inner relative overflow-hidden min-h-[200px]">
+            
+            <!-- DEMO VIEW 1: 4K PLAYER -->
+            <div id="demoView-player" class="demo-view block space-y-3">
+              <div class="aspect-video bg-gradient-to-tr from-slate-900 via-indigo-950 to-slate-900 rounded-xl relative overflow-hidden border border-slate-800 flex items-center justify-center">
+                <div class="absolute top-2 left-2 flex items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded bg-black/70 text-indigo-300 font-mono text-[10px] font-bold border border-indigo-500/30">4K 60FPS</span>
+                  <span class="px-2 py-0.5 rounded bg-black/70 text-emerald-400 font-mono text-[10px] font-bold border border-emerald-500/30">HLS Adaptive</span>
+                </div>
+                <div class="w-12 h-12 rounded-full bg-indigo-600/90 text-white flex items-center justify-center text-lg shadow-lg shadow-indigo-600/40 animate-pulse">
+                  <i class="fa-solid fa-play ml-0.5"></i>
+                </div>
+                <div class="absolute bottom-2 left-2 right-2 flex items-center justify-between text-[10px] text-slate-300 font-mono">
+                  <span>14:32 / 45:10</span>
+                  <span class="text-indigo-400">Hardware Accel: ON</span>
+                </div>
+              </div>
+              <div class="flex items-center justify-between text-xs text-slate-300">
+                <div class="flex items-center gap-2">
+                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                  <span class="font-bold text-white">Ultra-Smooth Playback Engine</span>
+                </div>
+                <span class="text-slate-500 text-[11px]">Gesture Controls • PiP • Background Audio</span>
+              </div>
+            </div>
+
+            <!-- DEMO VIEW 2: E2EE CHAT -->
+            <div id="demoView-chat" class="demo-view hidden space-y-2.5">
+              <div class="p-2.5 rounded-xl bg-slate-900 border border-emerald-500/30 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <div class="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs">
+                    <i class="fa-solid fa-lock"></i>
+                  </div>
+                  <div>
+                    <div class="text-xs font-bold text-white">Zero-Knowledge Encrypted Chat</div>
+                    <div class="text-[10px] text-slate-400">E2EE Key Pair Active • Zero Server Logs</div>
+                  </div>
+                </div>
+                <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono font-bold">Secured</span>
+              </div>
+              <div class="space-y-2 text-xs">
+                <div class="p-2.5 rounded-2xl rounded-tl-none bg-slate-800 text-slate-200 max-w-[85%] border border-slate-700">
+                  Hey! Watch party room code send kiya hai, connect ho jao 🍿
+                </div>
+                <div class="p-2.5 rounded-2xl rounded-tr-none bg-indigo-600 text-white max-w-[85%] ml-auto border border-indigo-500">
+                  <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-microphone text-xs"></i>
+                    <div class="h-1.5 flex-1 bg-indigo-400/40 rounded-full overflow-hidden">
+                      <div class="h-full bg-white w-2/3"></div>
+                    </div>
+                    <span class="text-[10px] font-mono">0:14</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- DEMO VIEW 3: WATCH PARTY -->
+            <div id="demoView-party" class="demo-view hidden space-y-3">
+              <div class="p-2.5 rounded-xl bg-purple-950/50 border border-purple-500/40 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <div class="w-7 h-7 rounded-lg bg-purple-500/20 text-purple-400 flex items-center justify-center text-xs">
+                    <i class="fa-solid fa-users"></i>
+                  </div>
+                  <div>
+                    <div class="text-xs font-bold text-white">Live Synchronized Watch Room</div>
+                    <div class="text-[10px] text-purple-300">Room: #CNEVOZ-770 • 3 Watching</div>
+                  </div>
+                </div>
+                <span class="text-[10px] px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 font-mono font-bold">Sync: 0.0ms</span>
+              </div>
+              <div class="grid grid-cols-3 gap-2 text-center text-xs">
+                <div class="p-2 rounded-xl bg-slate-900 border border-slate-800">
+                  <div class="w-8 h-8 mx-auto rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center text-xs mb-1">R</div>
+                  <div class="text-[11px] font-bold text-white truncate">Rohan (Host)</div>
+                  <div class="text-[9px] text-emerald-400">Synced 4K</div>
+                </div>
+                <div class="p-2 rounded-xl bg-slate-900 border border-slate-800">
+                  <div class="w-8 h-8 mx-auto rounded-full bg-pink-600 text-white font-bold flex items-center justify-center text-xs mb-1">J</div>
+                  <div class="text-[11px] font-bold text-white truncate">Jupiter</div>
+                  <div class="text-[9px] text-emerald-400">Mic Active 🎙️</div>
+                </div>
+                <div class="p-2 rounded-xl bg-slate-900 border border-slate-800">
+                  <div class="w-8 h-8 mx-auto rounded-full bg-purple-600 text-white font-bold flex items-center justify-center text-xs mb-1">A</div>
+                  <div class="text-[11px] font-bold text-white truncate">Alex</div>
+                  <div class="text-[9px] text-emerald-400">Reacting 🔥</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- DEMO VIEW 4: MEDIA VAULT -->
+            <div id="demoView-vault" class="demo-view hidden space-y-3">
+              <div class="p-2.5 rounded-xl bg-amber-950/50 border border-amber-500/40 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <div class="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs">
+                    <i class="fa-solid fa-vault"></i>
+                  </div>
+                  <div>
+                    <div class="text-xs font-bold text-white">Private Media Vault & Albums</div>
+                    <div class="text-[10px] text-amber-300">Biometric / Master PIN Protected</div>
+                  </div>
+                </div>
+                <span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono font-bold">Locked 🔒</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center gap-2">
+                  <i class="fa-solid fa-folder-closed text-amber-400 text-base"></i>
+                  <div>
+                    <div class="font-bold text-white text-[11px]">Anime Vault</div>
+                    <div class="text-[9px] text-slate-500">24 Saved Episodes</div>
+                  </div>
+                </div>
+                <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center gap-2">
+                  <i class="fa-solid fa-folder-closed text-pink-400 text-base"></i>
+                  <div>
+                    <div class="font-bold text-white text-[11px]">Party Favorites</div>
+                    <div class="text-[9px] text-slate-500">12 4K Streams</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div>
         </div>
 
-        <button type="submit" id="loginBtn" class="w-full py-3.5 rounded-xl text-white font-semibold glow-btn flex items-center justify-center gap-2">
-          <span>Authenticate & Access D1</span>
-          <i class="fa-solid fa-arrow-right"></i>
-        </button>
-      </form>
-      <div id="loginError" class="hidden mt-4 p-3 rounded-lg bg-red-500/20 border border-red-500/40 text-red-300 text-xs text-center font-medium"></div>
+        <!-- 6 STRUCTURED FEATURE CARDS -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <!-- Card 1 -->
+          <div class="glass-card p-4 sm:p-5 rounded-2xl relative border border-slate-800">
+            <div class="flex items-center gap-3 mb-2.5">
+              <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-blue-500 flex items-center justify-center text-white text-base shadow-md shadow-indigo-600/30">
+                <i class="fa-solid fa-film"></i>
+              </div>
+              <div>
+                <h4 class="font-bold text-white text-sm">Universal 4K & HLS Player</h4>
+                <div class="text-[10px] text-indigo-400 font-mono">60 FPS • Hardware Accel</div>
+              </div>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              Native HLS (.m3u8), MP4, Dash & MKV playback with Picture-in-Picture, background playback, and smooth swipe gestures.
+            </p>
+          </div>
+
+          <!-- Card 2 -->
+          <div class="glass-card p-4 sm:p-5 rounded-2xl relative border border-slate-800">
+            <div class="flex items-center gap-3 mb-2.5">
+              <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-500 flex items-center justify-center text-white text-base shadow-md shadow-emerald-500/30">
+                <i class="fa-solid fa-lock"></i>
+              </div>
+              <div>
+                <h4 class="font-bold text-white text-sm">Private E2EE Direct Chat</h4>
+                <div class="text-[10px] text-emerald-400 font-mono">Zero-Knowledge Encrypted</div>
+              </div>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              End-to-end encrypted messaging, high-res voice notes, custom stickers, and self-destructing media with direct QR code connect.
+            </p>
+          </div>
+
+          <!-- Card 3 -->
+          <div class="glass-card p-4 sm:p-5 rounded-2xl relative border border-slate-800">
+            <div class="flex items-center gap-3 mb-2.5">
+              <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-purple-600 to-pink-500 flex items-center justify-center text-white text-base shadow-md shadow-purple-600/30">
+                <i class="fa-solid fa-users"></i>
+              </div>
+              <div>
+                <h4 class="font-bold text-white text-sm">Synchronized Watch Party</h4>
+                <div class="text-[10px] text-purple-400 font-mono">Sub-second Playback Sync</div>
+              </div>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              Watch movies and videos in real time with friends. Lockstep sync keeps playback identical across devices with live audio room.
+            </p>
+          </div>
+
+          <!-- Card 4 -->
+          <div class="glass-card p-4 sm:p-5 rounded-2xl relative border border-slate-800">
+            <div class="flex items-center gap-3 mb-2.5">
+              <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 flex items-center justify-center text-white text-base shadow-md shadow-amber-500/30">
+                <i class="fa-solid fa-vault"></i>
+              </div>
+              <div>
+                <h4 class="font-bold text-white text-sm">Media Vault & Albums</h4>
+                <div class="text-[10px] text-amber-400 font-mono">PIN & Biometric Lock</div>
+              </div>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              Organize video streams into cloud-synced playlists and secret locked albums protected with master PIN and fingerprint.
+            </p>
+          </div>
+
+          <!-- Card 5 -->
+          <div class="glass-card p-4 sm:p-5 rounded-2xl relative border border-slate-800">
+            <div class="flex items-center gap-3 mb-2.5">
+              <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center text-white text-base shadow-md shadow-cyan-500/30">
+                <i class="fa-solid fa-bolt"></i>
+              </div>
+              <div>
+                <h4 class="font-bold text-white text-sm">50+ Site Video Extractor</h4>
+                <div class="text-[10px] text-cyan-400 font-mono">Direct Clean MP4/M3U8</div>
+              </div>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              Paste video links to extract direct clean streams instantly without annoying ads, popups, or malicious redirects.
+            </p>
+          </div>
+
+          <!-- Card 6 -->
+          <div class="glass-card p-4 sm:p-5 rounded-2xl relative border border-slate-800">
+            <div class="flex items-center gap-3 mb-2.5">
+              <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-rose-500 to-pink-600 flex items-center justify-center text-white text-base shadow-md shadow-rose-500/30">
+                <i class="fa-solid fa-shield-halved"></i>
+              </div>
+              <div>
+                <h4 class="font-bold text-white text-sm">Anti-Ban Edge Proxy Shield</h4>
+                <div class="text-[10px] text-rose-400 font-mono">Cloudflare Serverless CDN</div>
+              </div>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              Edge proxy routing bypasses ISP blocks, throttle speed limits, and regional bans safely without requiring third-party VPNs.
+            </p>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ============================================== -->
+      <!-- TAB 2: SECURITY & ZERO-KNOWLEDGE ARCHITECTURE   -->
+      <!-- ============================================== -->
+      <div id="tabPane-security" class="tab-pane space-y-4">
+        
+        <!-- SECURITY STATUS MATRIX CARD -->
+        <div class="glass-panel p-5 sm:p-6 rounded-3xl border border-emerald-500/30">
+          <div class="flex items-center justify-between mb-4">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-base">
+                <i class="fa-solid fa-shield-check"></i>
+              </div>
+              <div>
+                <h3 class="text-base font-bold text-white">CNEVOZ Privacy & Security Shield</h3>
+                <div class="text-[10px] text-emerald-400 font-mono">Zero-Knowledge End-to-End Protection</div>
+              </div>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">100% Secure</span>
+          </div>
+
+          <!-- 4 SECURITY INDICATORS -->
+          <div class="grid grid-cols-2 gap-2.5 mb-4">
+            <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800">
+              <div class="text-[10px] text-slate-400 uppercase font-mono">Chat Encryption</div>
+              <div class="text-xs font-bold text-emerald-400 flex items-center gap-1.5 mt-0.5">
+                <i class="fa-solid fa-circle-check"></i> E2EE Active (AES-256)
+              </div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800">
+              <div class="text-[10px] text-slate-400 uppercase font-mono">Server Logs</div>
+              <div class="text-xs font-bold text-emerald-400 flex items-center gap-1.5 mt-0.5">
+                <i class="fa-solid fa-circle-check"></i> Zero Logs Stored
+              </div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800">
+              <div class="text-[10px] text-slate-400 uppercase font-mono">Network Shield</div>
+              <div class="text-xs font-bold text-sky-400 flex items-center gap-1.5 mt-0.5">
+                <i class="fa-solid fa-lock"></i> Cloudflare TLS 1.3
+              </div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800">
+              <div class="text-[10px] text-slate-400 uppercase font-mono">Tracker Guard</div>
+              <div class="text-xs font-bold text-rose-400 flex items-center gap-1.5 mt-0.5">
+                <i class="fa-solid fa-ban"></i> 0 Ads / No Spyware
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-2 text-xs text-slate-300 leading-relaxed">
+            <p>
+              🔒 <strong>Device-Level Encryption:</strong> Private chat messages aur voice notes aapke device par encrypt hote hain. Decryption keys sirf aapke aur aapke dost ke paas hoti hain.
+            </p>
+            <p>
+              🚫 <strong>No Viewing History Tracking:</strong> Jo video stream aap dekhte hain ya extract karte hain, uska koi record external servers par save nahi kiya jata.
+            </p>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ============================================== -->
+      <!-- TAB 3: HOW IT WORKS (SIMPLE STEP GUIDE)         -->
+      <!-- ============================================== -->
+      <div id="tabPane-howitworks" class="tab-pane space-y-3.5">
+        
+        <div class="text-center mb-2">
+          <h3 class="text-lg font-bold text-white">How CNEVOZ Works</h3>
+          <p class="text-xs text-slate-400">Get started on your Android phone in 3 simple steps</p>
+        </div>
+
+        <!-- Step 1 -->
+        <div class="glass-card p-4 sm:p-5 rounded-2xl relative border border-slate-800 flex items-start gap-3.5">
+          <div class="w-10 h-10 rounded-xl bg-indigo-600/30 text-indigo-400 border border-indigo-500/40 font-mono font-black text-lg flex items-center justify-center shrink-0">
+            01
+          </div>
+          <div class="flex-1">
+            <h4 class="text-sm font-bold text-white">Download Official APK</h4>
+            <p class="text-xs text-slate-300 mt-1 leading-relaxed">
+              Official GitHub Release se latest signed ".apk" download karein aur apne Android phone mein install karein (Enable 'Install Unknown Apps').
+            </p>
+            <button onclick="switchShowcaseTab('download')" class="mt-2 text-xs text-indigo-400 font-bold hover:underline flex items-center gap-1">
+              <span>Go to Download</span> <i class="fa-solid fa-arrow-right"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 2 -->
+        <div class="glass-card p-4 sm:p-5 rounded-2xl relative border border-slate-800 flex items-start gap-3.5">
+          <div class="w-10 h-10 rounded-xl bg-purple-600/30 text-purple-400 border border-purple-500/40 font-mono font-black text-lg flex items-center justify-center shrink-0">
+            02
+          </div>
+          <div class="flex-1">
+            <h4 class="text-sm font-bold text-white">Sign In or Create Account</h4>
+            <p class="text-xs text-slate-300 mt-1 leading-relaxed">
+              Website par ya app ke andar 10 seconds mein apna account banayein. Same User ID & Password se aapka library aur playlists sync hoga.
+            </p>
+            <button onclick="switchShowcaseTab('auth')" class="mt-2 text-xs text-purple-400 font-bold hover:underline flex items-center gap-1">
+              <span>Create Account Now</span> <i class="fa-solid fa-arrow-right"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 3 -->
+        <div class="glass-card p-4 sm:p-5 rounded-2xl relative border border-slate-800 flex items-start gap-3.5">
+          <div class="w-10 h-10 rounded-xl bg-pink-600/30 text-pink-400 border border-pink-500/40 font-mono font-black text-lg flex items-center justify-center shrink-0">
+            03
+          </div>
+          <div class="flex-1">
+            <h4 class="text-sm font-bold text-white">Stream, Watch & Connect</h4>
+            <p class="text-xs text-slate-300 mt-1 leading-relaxed">
+              Kisi bhi video link ko paste karke 4K mein stream karein, dosto ke sath watch party room join karein, aur end-to-end encrypted chat karein!
+            </p>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ============================================== -->
+      <!-- TAB 4: DIRECT DOWNLOAD (GIT LATEST VERSION)     -->
+      <!-- ============================================== -->
+      <div id="tabPane-download" class="tab-pane space-y-4">
+        
+        <div class="glass-panel p-6 sm:p-8 rounded-3xl border border-indigo-500/30 text-center">
+          <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-600/30 text-white text-2xl">
+            <i class="fa-brands fa-android"></i>
+          </div>
+
+          <h3 class="text-xl sm:text-2xl font-extrabold text-white">Download CNEVOZ for Android</h3>
+          <p class="text-xs text-slate-300 mt-1 max-w-sm mx-auto">Direct download official latest version APK from GitHub Releases</p>
+
+          <!-- DYNAMIC RELEASE METRICS BADGE -->
+          <div class="inline-flex flex-wrap items-center justify-center gap-2 p-2.5 rounded-2xl bg-slate-900/90 border border-slate-800 my-4 text-xs font-mono">
+            <span class="text-indigo-400 font-bold flex items-center gap-1">
+              <i class="fa-solid fa-tag"></i> <span id="gitReleaseTag">v1.5.4 Latest</span>
+            </span>
+            <span class="text-slate-600">•</span>
+            <span class="text-slate-300 truncate max-w-[150px]">
+              <i class="fa-solid fa-file-arrow-down"></i> <span id="gitApkName">CNEVOZ-v1.5.4.apk</span>
+            </span>
+            <span class="text-slate-600">•</span>
+            <span class="text-emerald-400 font-bold">
+              <i class="fa-solid fa-hard-drive"></i> <span id="gitApkSize">~48 MB</span>
+            </span>
+          </div>
+
+          <!-- PRIMARY DOWNLOAD BUTTON -->
+          <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 max-w-md mx-auto mb-3">
+            <a id="mainDownloadBtn" href="https://github.com/NeoEveyka/EV-Public/releases/download/v1.5.4/CNEVOZ-v1.5.4.apk" class="w-full sm:w-auto px-7 py-3.5 rounded-xl glow-btn text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xl shadow-indigo-600/40 glow-pulse">
+              <i class="fa-solid fa-download text-base"></i>
+              <span>Direct Download Latest APK</span>
+            </a>
+            <a href="https://github.com/NeoEveyka/EV-Public/releases" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto px-5 py-3.5 rounded-xl glass-card hover:bg-slate-800 text-slate-300 text-xs font-semibold flex items-center justify-center gap-2 border border-slate-700">
+              <i class="fa-brands fa-github text-base"></i>
+              <span>GitHub Releases</span>
+            </a>
+          </div>
+
+          <div class="text-[11px] text-slate-400 flex items-center justify-center gap-2">
+            <i class="fa-solid fa-circle-check text-emerald-400"></i>
+            <span>Verified Clean • SHA-256 Checksum • Free & Open-Source</span>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ============================================== -->
+      <!-- TAB 5: AUTHENTICATION (LOGIN & REGISTER)        -->
+      <!-- ============================================== -->
+      <div id="tabPane-auth" class="tab-pane space-y-4">
+        
+        <div class="glass-panel p-5 sm:p-7 rounded-3xl border border-indigo-500/30 max-w-md mx-auto">
+          
+          <!-- STATE 1: NOT LOGGED IN -->
+          <div id="authLoggedOutCard">
+            <div class="text-center mb-5">
+              <h3 class="text-lg font-bold text-white tracking-tight">Account Access</h3>
+              <p class="text-xs text-slate-400 mt-0.5">Sign in or register your CNEVOZ account</p>
+            </div>
+
+            <!-- AUTH TABS -->
+            <div class="flex items-center p-1 rounded-2xl bg-slate-900/90 border border-slate-800 mb-5">
+              <button onclick="switchAuthTab('login')" id="authTabLogin" class="flex-1 py-2.5 rounded-xl text-xs font-bold text-white bg-indigo-600 transition-all">
+                Sign In
+              </button>
+              <button onclick="switchAuthTab('register')" id="authTabRegister" class="flex-1 py-2.5 rounded-xl text-xs font-semibold text-slate-400 hover:text-white transition-all">
+                Create Account
+              </button>
+            </div>
+
+            <!-- LOGIN FORM -->
+            <form id="publicLoginForm" onsubmit="handlePublicLogin(event)" class="space-y-3.5">
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">Email Address</label>
+                <input type="email" id="loginEmailInput" placeholder="name@example.com" required
+                  class="w-full bg-slate-900/90 border border-slate-700 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">Password</label>
+                <div class="relative">
+                  <input type="password" id="loginPasswordInput" placeholder="Enter password" required
+                    class="w-full bg-slate-900/90 border border-slate-700 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all">
+                  <button type="button" onclick="togglePasswordEye('loginPasswordInput', 'loginEyeIcon')" class="absolute right-3 top-3 text-slate-400 hover:text-white">
+                    <i id="loginEyeIcon" class="fa-regular fa-eye"></i>
+                  </button>
+                </div>
+              </div>
+
+              <button type="submit" id="publicLoginBtn" class="w-full py-3 rounded-xl text-white font-bold text-xs sm:text-sm glow-btn flex items-center justify-center gap-2 mt-2">
+                <span id="loginBtnText">Sign In to CNEVOZ</span>
+                <i id="loginBtnSpinner" class="fa-solid fa-spinner fa-spin hidden"></i>
+              </button>
+            </form>
+
+            <!-- REGISTER FORM -->
+            <form id="publicRegisterForm" onsubmit="handlePublicRegister(event)" class="space-y-3.5 hidden">
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">Display Name</label>
+                <input type="text" id="regNameInput" placeholder="Your name or nickname" required
+                  class="w-full bg-slate-900/90 border border-slate-700 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">Email Address</label>
+                <input type="email" id="regEmailInput" placeholder="name@example.com" required
+                  class="w-full bg-slate-900/90 border border-slate-700 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">Password</label>
+                <div class="relative">
+                  <input type="password" id="regPasswordInput" placeholder="Min 6 characters" minlength="6" required
+                    class="w-full bg-slate-900/90 border border-slate-700 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all">
+                  <button type="button" onclick="togglePasswordEye('regPasswordInput', 'regEyeIcon')" class="absolute right-3 top-3 text-slate-400 hover:text-white">
+                    <i id="regEyeIcon" class="fa-regular fa-eye"></i>
+                  </button>
+                </div>
+              </div>
+
+              <button type="submit" id="publicRegisterBtn" class="w-full py-3 rounded-xl text-white font-bold text-xs sm:text-sm glow-btn flex items-center justify-center gap-2 mt-2">
+                <span id="regBtnText">Create Free Account</span>
+                <i id="regBtnSpinner" class="fa-solid fa-spinner fa-spin hidden"></i>
+              </button>
+            </form>
+
+            <div id="authErrorBox" class="hidden mt-3 p-2.5 rounded-xl bg-red-500/20 border border-red-500/40 text-red-300 text-xs text-center font-medium"></div>
+          </div>
+
+          <!-- STATE 2: NORMAL USER LOGGED IN -->
+          <div id="authNormalUserCard" class="hidden text-center space-y-3.5">
+            <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center text-2xl shadow-lg">
+              <i class="fa-solid fa-circle-check"></i>
+            </div>
+
+            <div>
+              <h3 class="text-lg font-black text-white">Login Successful! 🎉</h3>
+              <p class="text-xs text-slate-400 mt-0.5">Welcome back, <span id="normalUserName" class="text-indigo-400 font-bold">User</span></p>
+              <div id="normalUserEmail" class="text-[11px] font-mono text-slate-500">user@example.com</div>
+            </div>
+
+            <div class="p-3.5 rounded-2xl bg-indigo-950/60 border border-indigo-500/40 text-left">
+              <div class="flex items-start gap-2.5">
+                <i class="fa-solid fa-mobile-screen text-indigo-400 text-base mt-0.5"></i>
+                <div>
+                  <h4 class="text-xs font-bold text-white mb-0.5">Mobile App Required for Streaming & Chat</h4>
+                  <p class="text-[11px] text-slate-300 leading-relaxed">
+                    Aapka account successfully login ho gaya hai! Video stream karne, live watch party join karne aur private encrypted chat karne ke liye kripya <strong>CNEVOZ Mobile App download karein</strong> aur <strong>same User ID (Email) & Password</strong> se app ke andar login karein.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <a id="userCardDownloadBtn" href="https://github.com/NeoEveyka/EV-Public/releases/download/v1.5.4/CNEVOZ-v1.5.4.apk" class="w-full py-3 rounded-xl glow-btn text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/30">
+              <i class="fa-solid fa-download"></i>
+              <span>Download CNEVOZ Mobile App</span>
+            </a>
+
+            <button onclick="handleUserLogout()" class="w-full py-2.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-400 hover:text-white text-xs font-semibold flex items-center justify-center gap-2 transition-all">
+              <i class="fa-solid fa-arrow-right-from-bracket"></i>
+              <span>Sign Out</span>
+            </button>
+          </div>
+
+          <!-- STATE 3: ADMIN USER LOGGED IN (jupiterbania472@gmail.com) -->
+          <div id="authAdminUserCard" class="hidden text-center space-y-3.5">
+            <div class="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-tr from-amber-500 to-indigo-600 text-white flex items-center justify-center text-2xl shadow-xl shadow-amber-500/30 animate-pulse">
+              <i class="fa-solid fa-crown"></i>
+            </div>
+
+            <div>
+              <div class="inline-block px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-bold uppercase tracking-wider mb-1">
+                Super Administrator
+              </div>
+              <h3 class="text-lg font-black text-white">Welcome, Admin! 👑</h3>
+              <div id="adminUserEmail" class="text-xs font-mono text-indigo-300 mt-0.5">jupiterbania472@gmail.com</div>
+            </div>
+
+            <p class="text-xs text-slate-300 leading-relaxed px-2">
+              You are authenticated with full administrative rights to manage the Cloudflare D1 database, registered users, video stream links, albums, coupons, and SQL query console.
+            </p>
+
+            <button onclick="showAdminPortal()" class="w-full py-3.5 rounded-xl text-white font-extrabold text-xs sm:text-sm glow-btn flex items-center justify-center gap-2 shadow-xl shadow-indigo-600/40">
+              <i class="fa-solid fa-gauge-high text-base"></i>
+              <span>Open Admin Management Portal</span>
+            </button>
+
+            <button onclick="handleUserLogout()" class="w-full py-2.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-400 hover:text-white text-xs font-semibold flex items-center justify-center gap-2 transition-all">
+              <i class="fa-solid fa-arrow-right-from-bracket"></i>
+              <span>Sign Out Admin</span>
+            </button>
+          </div>
+
+        </div>
+
+      </div>
+
+    </main>
+
+    <!-- MOBILE STICKY BOTTOM DOCK (PHONE USER FRIENDLY) -->
+    <div class="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-slate-950/95 backdrop-blur-xl border-t border-slate-800/90 px-3 py-2 flex items-center justify-around text-slate-400 text-[10px] font-semibold shadow-2xl">
+      <button onclick="switchShowcaseTab('features')" id="dock-features" class="dock-btn flex flex-col items-center gap-1 text-indigo-400 transition-colors">
+        <i class="fa-solid fa-bolt text-base"></i>
+        <span>Features</span>
+      </button>
+      <button onclick="switchShowcaseTab('security')" id="dock-security" class="dock-btn flex flex-col items-center gap-1 text-slate-400 hover:text-white transition-colors">
+        <i class="fa-solid fa-shield-halved text-base"></i>
+        <span>Security</span>
+      </button>
+      <button onclick="switchShowcaseTab('howitworks')" id="dock-howitworks" class="dock-btn flex flex-col items-center gap-1 text-slate-400 hover:text-white transition-colors">
+        <i class="fa-solid fa-gears text-base"></i>
+        <span>Guide</span>
+      </button>
+      <button onclick="switchShowcaseTab('download')" id="dock-download" class="dock-btn flex flex-col items-center gap-1 text-slate-400 hover:text-white transition-colors">
+        <i class="fa-solid fa-download text-base"></i>
+        <span>Download</span>
+      </button>
+      <button onclick="switchShowcaseTab('auth')" id="dock-auth" class="dock-btn flex flex-col items-center gap-1 text-slate-400 hover:text-white transition-colors">
+        <i id="mobileBottomAuthIcon" class="fa-solid fa-user text-base"></i>
+        <span id="mobileBottomAuthText">Account</span>
+      </button>
     </div>
+
+    <!-- FOOTER -->
+    <footer class="mt-8 px-4 py-6 border-t border-slate-800/80 text-center text-xs text-slate-500">
+      <div class="max-w-4xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <div class="w-5 h-5 rounded-lg bg-indigo-600 flex items-center justify-center text-white text-[10px] font-bold">
+            <i class="fa-solid fa-play"></i>
+          </div>
+          <span class="font-bold text-slate-300">CNEVOZ</span>
+          <span>• Cloudflare Serverless Edge</span>
+        </div>
+        <div>
+          Official Repository: <a href="https://github.com/NeoEveyka/EV-Public" target="_blank" rel="noopener noreferrer" class="text-indigo-400 hover:underline font-mono">NeoEveyka/EV-Public</a>
+        </div>
+      </div>
+    </footer>
   </div>
 
-  <!-- MAIN ADMIN APP -->
-  <div id="mainApp" class="flex-1 flex flex-col md:flex-row min-h-screen">
+  <!-- MAIN ADMIN APP (HIDDEN BY DEFAULT - ONLY VISIBLE AFTER ADMIN LOGIN) -->
+  <div id="mainApp" style="display: none !important;" class="flex-1 flex-col md:flex-row min-h-screen">
     
     <!-- SIDEBAR -->
     <aside class="w-full md:w-64 glass-panel border-r border-slate-800 flex flex-col justify-between shrink-0">
@@ -1368,6 +2115,14 @@ function renderAdminHTML(origin) {
               <div class="text-[11px] text-slate-400">Cloudflare Edge v5.0</div>
             </div>
           </div>
+        </div>
+
+        <!-- BACK TO SHOWCASE WEBSITE BUTTON -->
+        <div class="p-4 pb-0">
+          <button onclick="showPublicShowcase()" class="w-full py-2.5 px-4 rounded-xl border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/10 text-xs font-semibold flex items-center justify-center gap-2 transition-all shadow-sm">
+            <i class="fa-solid fa-arrow-left"></i>
+            <span>← Back to Website</span>
+          </button>
         </div>
 
         <!-- NAV LINKS -->
@@ -1430,7 +2185,11 @@ function renderAdminHTML(origin) {
           <h1 id="pageTitle" class="text-2xl md:text-3xl font-extrabold text-white tracking-tight">Overview & Stats</h1>
           <p id="pageSubtitle" class="text-sm text-slate-400 mt-0.5">Live metrics and telemetry from Cloudflare D1 SQL database</p>
         </div>
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <button onclick="showPublicShowcase()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 flex items-center gap-2 transition-all shadow-sm">
+            <i class="fa-solid fa-arrow-left text-indigo-400"></i>
+            <span>Showcase Website</span>
+          </button>
           <button onclick="initD1Schema()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 flex items-center gap-2 transition-all shadow-sm">
             <i class="fa-solid fa-database text-indigo-400"></i>
             <span>Initialize / Migrate D1 Tables</span>
@@ -1864,19 +2623,400 @@ function renderAdminHTML(origin) {
 
   <script>
     const API_BASE = window.location.origin;
+    const ADMIN_AUTHORIZED_EMAILS = [
+      "jupiterbania472@gmail.com",
+      "jupiterbania009@gmail.com",
+      "baniarohan009@gmail.com",
+      "heyeveyka@gmail.com"
+    ];
+
     let ADMIN_KEY = localStorage.getItem("tera_admin_key") || "";
+    let currentUser = null;
     let rawUsers = [];
     let rawLinks = [];
     let currentVideoUrl = "";
 
     // Initialize UI on load
     window.addEventListener("DOMContentLoaded", () => {
-      if (ADMIN_KEY) {
-        verifyAdminSession();
-      } else {
-        document.getElementById("authModal").classList.remove("hidden");
+      // By default on website load: Always guarantee mainApp is hidden and publicShowcase is visible
+      showPublicShowcase();
+
+      initAuthState();
+      fetchLatestGitHubRelease();
+
+      const isDirectAdminUrl = window.location.pathname.startsWith("/admin");
+      const cleanEmail = (currentUser?.email || "").toLowerCase();
+      const isAdmin = currentUser && (
+        currentUser.isAdmin === true ||
+        cleanEmail === "jupiterbania472@gmail.com" ||
+        ADMIN_AUTHORIZED_EMAILS.includes(cleanEmail)
+      );
+
+      // ONLY show admin portal if URL path is explicitly /admin AND user is already logged in as authorized admin
+      if (isDirectAdminUrl) {
+        if (isAdmin) {
+          showAdminPortal();
+        } else {
+          showPublicShowcase();
+          showToast("Please sign in with your Admin account first.", "error");
+          const authSec = document.getElementById("authSection");
+          if (authSec) authSec.scrollIntoView({ behavior: "smooth" });
+        }
       }
     });
+
+    function initAuthState() {
+      try {
+        const storedUser = localStorage.getItem("cnevoz_user");
+        if (storedUser) {
+          currentUser = JSON.parse(storedUser);
+        }
+      } catch (_) {
+        currentUser = null;
+      }
+      updateAuthUI();
+    }
+
+    function updateAuthUI() {
+      const navAuthState = document.getElementById("navAuthState");
+      const authLoggedOut = document.getElementById("authLoggedOutCard");
+      const authNormalUser = document.getElementById("authNormalUserCard");
+      const authAdminUser = document.getElementById("authAdminUserCard");
+      const mobileAuthText = document.getElementById("mobileBottomAuthText");
+      const mobileAuthIcon = document.getElementById("mobileBottomAuthIcon");
+      const mobileAuthLink = document.getElementById("mobileBottomAuthLink");
+
+      const isAdmin = currentUser && (
+        currentUser.isAdmin === true ||
+        ADMIN_AUTHORIZED_EMAILS.includes((currentUser.email || "").toLowerCase()) ||
+        (currentUser.email || "").toLowerCase() === "jupiterbania472@gmail.com"
+      );
+
+      if (currentUser && currentUser.email) {
+        if (authLoggedOut) authLoggedOut.classList.add("hidden");
+
+        if (isAdmin) {
+          // ADMIN USER (jupiterbania472@gmail.com)
+          if (authNormalUser) authNormalUser.classList.add("hidden");
+          if (authAdminUser) authAdminUser.classList.remove("hidden");
+          const adminEmailEl = document.getElementById("adminUserEmail");
+          if (adminEmailEl) adminEmailEl.innerText = currentUser.email;
+
+          if (navAuthState) {
+            navAuthState.innerHTML = [
+              '<div class="flex items-center gap-2">',
+              '  <button onclick="showAdminPortal()" class="px-3.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-all shadow-md hover:scale-105">',
+              '    <i class="fa-solid fa-crown text-amber-400"></i>',
+              '    <span>Admin Portal</span>',
+              '  </button>',
+              '  <button onclick="handleUserLogout()" title="Sign Out" class="p-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs transition-all">',
+              '    <i class="fa-solid fa-arrow-right-from-bracket"></i>',
+              '  </button>',
+              '</div>'
+            ].join("");
+          }
+
+          if (mobileAuthText) mobileAuthText.innerText = "Admin";
+          if (mobileAuthIcon) mobileAuthIcon.className = "fa-solid fa-crown text-base text-amber-400";
+          if (mobileAuthLink) mobileAuthLink.onclick = () => { showAdminPortal(); return false; };
+        } else {
+          // NORMAL USER
+          if (authAdminUser) authAdminUser.classList.add("hidden");
+          if (authNormalUser) authNormalUser.classList.remove("hidden");
+          const normalNameEl = document.getElementById("normalUserName");
+          const normalEmailEl = document.getElementById("normalUserEmail");
+          const safeDisplayName = escapeHtml(currentUser.displayName || currentUser.email.split("@")[0]);
+          if (normalNameEl) normalNameEl.innerText = safeDisplayName;
+          if (normalEmailEl) normalEmailEl.innerText = currentUser.email;
+
+          if (navAuthState) {
+            navAuthState.innerHTML = [
+              '<div class="flex items-center gap-2">',
+              '  <div class="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700/80 flex items-center gap-2">',
+              '    <div class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></div>',
+              '    <span class="text-xs text-slate-200 font-semibold truncate max-w-[110px]">' + safeDisplayName + '</span>',
+              '  </div>',
+              '  <button onclick="handleUserLogout()" title="Sign Out" class="p-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs transition-all">',
+              '    <i class="fa-solid fa-arrow-right-from-bracket"></i>',
+              '  </button>',
+              '</div>'
+            ].join("");
+          }
+
+          if (mobileAuthText) mobileAuthText.innerText = "Account";
+          if (mobileAuthIcon) mobileAuthIcon.className = "fa-solid fa-user-check text-base text-emerald-400";
+          if (mobileAuthLink) mobileAuthLink.onclick = null;
+        }
+      } else {
+        // LOGGED OUT
+        if (authLoggedOut) authLoggedOut.classList.remove("hidden");
+        if (authNormalUser) authNormalUser.classList.add("hidden");
+        if (authAdminUser) authAdminUser.classList.add("hidden");
+
+        if (navAuthState) {
+          navAuthState.innerHTML = [
+            '<a href="#authSection" class="px-3.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-all">',
+            '  <i class="fa-solid fa-user"></i>',
+            '  <span>Sign In</span>',
+            '</a>'
+          ].join("");
+        }
+
+        if (mobileAuthText) mobileAuthText.innerText = "Account";
+        if (mobileAuthIcon) mobileAuthIcon.className = "fa-solid fa-user text-base";
+        if (mobileAuthLink) mobileAuthLink.onclick = null;
+      }
+    }
+
+    function switchAuthTab(tab) {
+      const tabLogin = document.getElementById("authTabLogin");
+      const tabReg = document.getElementById("authTabRegister");
+      const formLogin = document.getElementById("publicLoginForm");
+      const formReg = document.getElementById("publicRegisterForm");
+      const errBox = document.getElementById("authErrorBox");
+      if (errBox) errBox.classList.add("hidden");
+
+      if (tab === "login") {
+        tabLogin.className = "flex-1 py-2.5 rounded-xl text-xs font-bold text-white bg-indigo-600 transition-all";
+        tabReg.className = "flex-1 py-2.5 rounded-xl text-xs font-semibold text-slate-400 hover:text-white transition-all";
+        formLogin.classList.remove("hidden");
+        formReg.classList.add("hidden");
+      } else {
+        tabReg.className = "flex-1 py-2.5 rounded-xl text-xs font-bold text-white bg-indigo-600 transition-all";
+        tabLogin.className = "flex-1 py-2.5 rounded-xl text-xs font-semibold text-slate-400 hover:text-white transition-all";
+        formReg.classList.remove("hidden");
+        formLogin.classList.add("hidden");
+      }
+    }
+
+    function togglePasswordEye(inputId, iconId) {
+      const input = document.getElementById(inputId);
+      const icon = document.getElementById(iconId);
+      if (!input || !icon) return;
+      if (input.type === "password") {
+        input.type = "text";
+        icon.className = "fa-regular fa-eye-slash";
+      } else {
+        input.type = "password";
+        icon.className = "fa-regular fa-eye";
+      }
+    }
+
+    async function handlePublicLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById("loginEmailInput").value.trim();
+      const password = document.getElementById("loginPasswordInput").value;
+      const errBox = document.getElementById("authErrorBox");
+      const btnText = document.getElementById("loginBtnText");
+      const spinner = document.getElementById("loginBtnSpinner");
+
+      errBox.classList.add("hidden");
+      btnText.innerText = "Signing In...";
+      spinner.classList.remove("hidden");
+
+      try {
+        const res = await fetch(\`\${API_BASE}/api/auth/login\`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        });
+        const data = await res.json();
+
+        if (data.success && data.user) {
+          const cleanEmail = email.toLowerCase();
+          const isAdmin = data.isAdmin ||
+            cleanEmail === "jupiterbania472@gmail.com" ||
+            ADMIN_AUTHORIZED_EMAILS.includes(cleanEmail);
+
+          currentUser = {
+            ...data.user,
+            isAdmin,
+          };
+
+          localStorage.setItem("cnevoz_user", JSON.stringify(currentUser));
+          if (data.token) {
+            localStorage.setItem("cnevoz_token", data.token);
+            if (isAdmin) {
+              ADMIN_KEY = data.token;
+              localStorage.setItem("tera_admin_key", data.token);
+            }
+          }
+
+          updateAuthUI();
+
+          if (isAdmin) {
+            showToast("👑 Welcome, Super Administrator!");
+          } else {
+            showToast("🎉 Welcome to CNEVOZ! Login Successful.");
+          }
+        } else {
+          errBox.innerText = data.error || "Invalid email or password.";
+          errBox.classList.remove("hidden");
+        }
+      } catch (err) {
+        errBox.innerText = "Login failed: " + err.message;
+        errBox.classList.remove("hidden");
+      } finally {
+        btnText.innerText = "Sign In to CNEVOZ";
+        spinner.classList.add("hidden");
+      }
+    }
+
+    async function handlePublicRegister(e) {
+      e.preventDefault();
+      const displayName = document.getElementById("regNameInput").value.trim();
+      const email = document.getElementById("regEmailInput").value.trim();
+      const password = document.getElementById("regPasswordInput").value;
+      const errBox = document.getElementById("authErrorBox");
+      const btnText = document.getElementById("regBtnText");
+      const spinner = document.getElementById("regBtnSpinner");
+
+      errBox.classList.add("hidden");
+      btnText.innerText = "Creating Account...";
+      spinner.classList.remove("hidden");
+
+      try {
+        const res = await fetch(\`\${API_BASE}/api/auth/register\`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ displayName, email, password }),
+        });
+        const data = await res.json();
+
+        if (data.success && data.user) {
+          const cleanEmail = email.toLowerCase();
+          const isAdmin = data.isAdmin ||
+            cleanEmail === "jupiterbania472@gmail.com" ||
+            ADMIN_AUTHORIZED_EMAILS.includes(cleanEmail);
+
+          currentUser = {
+            ...data.user,
+            isAdmin,
+          };
+
+          localStorage.setItem("cnevoz_user", JSON.stringify(currentUser));
+          if (data.token) {
+            localStorage.setItem("cnevoz_token", data.token);
+            if (isAdmin) {
+              ADMIN_KEY = data.token;
+              localStorage.setItem("tera_admin_key", data.token);
+            }
+          }
+
+          updateAuthUI();
+
+          if (isAdmin) {
+            showToast("👑 Admin account registered & verified!");
+          } else {
+            showToast("🎉 Account created successfully!");
+          }
+        } else {
+          errBox.innerText = data.error || "Registration failed.";
+          errBox.classList.remove("hidden");
+        }
+      } catch (err) {
+        errBox.innerText = "Registration failed: " + err.message;
+        errBox.classList.remove("hidden");
+      } finally {
+        btnText.innerText = "Create Free Account";
+        spinner.classList.add("hidden");
+      }
+    }
+
+    function handleUserLogout() {
+      localStorage.removeItem("cnevoz_user");
+      localStorage.removeItem("cnevoz_token");
+      localStorage.removeItem("tera_admin_key");
+      currentUser = null;
+      ADMIN_KEY = "";
+      updateAuthUI();
+      showPublicShowcase();
+      showToast("Signed out successfully.");
+    }
+
+    function handleLogout() {
+      handleUserLogout();
+    }
+
+    function showAdminPortal() {
+      const cleanEmail = (currentUser?.email || "").toLowerCase();
+      const isAdmin = currentUser && (
+        currentUser.isAdmin === true ||
+        cleanEmail === "jupiterbania472@gmail.com" ||
+        ADMIN_AUTHORIZED_EMAILS.includes(cleanEmail)
+      );
+
+      if (!isAdmin) {
+        showToast("Access Restricted: Please log in as Admin (jupiterbania472@gmail.com) first.", "error");
+        showPublicShowcase();
+        const authSec = document.getElementById("authSection");
+        if (authSec) authSec.scrollIntoView({ behavior: "smooth" });
+        return;
+      }
+
+      const mainApp = document.getElementById("mainApp");
+      const pubShowcase = document.getElementById("publicShowcase");
+      if (pubShowcase) {
+        pubShowcase.style.setProperty("display", "none", "important");
+        pubShowcase.classList.add("hidden");
+      }
+      if (mainApp) {
+        mainApp.classList.add("admin-active");
+        mainApp.style.setProperty("display", "flex", "important");
+        mainApp.classList.remove("hidden");
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      refreshAllData();
+    }
+
+    function showPublicShowcase() {
+      const mainApp = document.getElementById("mainApp");
+      const pubShowcase = document.getElementById("publicShowcase");
+      if (mainApp) {
+        mainApp.classList.remove("admin-active");
+        mainApp.style.setProperty("display", "none", "important");
+        mainApp.classList.add("hidden");
+      }
+      if (pubShowcase) {
+        pubShowcase.style.setProperty("display", "flex", "important");
+        pubShowcase.classList.remove("hidden");
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    async function fetchLatestGitHubRelease() {
+      try {
+        const res = await fetch("https://api.github.com/repos/NeoEveyka/EV-Public/releases/latest", {
+          headers: { "Accept": "application/vnd.github.v3+json" }
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data || !data.assets || !data.assets.length) return;
+
+        const apkAsset = data.assets.find(a => a.name.endsWith(".apk") && !a.name.includes("v7a") && !a.name.includes("x86")) || data.assets.find(a => a.name.endsWith(".apk"));
+        if (!apkAsset) return;
+
+        const downloadUrl = apkAsset.browser_download_url;
+        const tag = data.tag_name || "v1.5.4";
+        const sizeMb = (apkAsset.size / (1024 * 1024)).toFixed(1) + " MB";
+
+        ["navDownloadBtn", "heroDownloadBtn", "mainDownloadBtn", "userCardDownloadBtn"].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.href = downloadUrl;
+        });
+
+        const tagEl = document.getElementById("gitReleaseTag");
+        if (tagEl) tagEl.innerText = \`\${tag} Latest\`;
+
+        const nameEl = document.getElementById("gitApkName");
+        if (nameEl) nameEl.innerText = apkAsset.name;
+
+        const sizeEl = document.getElementById("gitApkSize");
+        if (sizeEl) sizeEl.innerText = sizeMb;
+      } catch (err) {
+        console.warn("Could not fetch release from GitHub API:", err);
+      }
+    }
 
     function showToast(msg, type = "success") {
       const toast = document.getElementById("toast");
@@ -1897,86 +3037,94 @@ function renderAdminHTML(origin) {
       }, 3500);
     }
 
-    function togglePinVisibility() {
-      const pin = document.getElementById("adminPinInput");
-      const icon = document.getElementById("pinToggleIcon");
-      if (pin.type === "password") {
-        pin.type = "text";
-        icon.className = "fa-regular fa-eye-slash";
-      } else {
-        pin.type = "password";
-        icon.className = "fa-regular fa-eye";
-      }
-    }
+    // ============================================================
+    // PUBLIC SHOWCASE TAB SWITCHING (switchShowcaseTab)
+    // ============================================================
+    function switchShowcaseTab(tabName) {
+      // Hide all tab panes
+      document.querySelectorAll(".tab-pane").forEach(el => {
+        el.classList.remove("active");
+      });
 
-    async function handleAdminLogin(e) {
-      e.preventDefault();
-      const pin = document.getElementById("adminPinInput").value.trim();
-      const errBox = document.getElementById("loginError");
-      errBox.classList.add("hidden");
+      // Deactivate all seg-tab-btn buttons
+      document.querySelectorAll(".seg-tab-btn").forEach(el => {
+        el.className = el.className
+          .replace("bg-gradient-to-r", "")
+          .replace("from-indigo-600", "")
+          .replace("to-purple-600", "")
+          .replace("shadow-md", "")
+          .replace("shadow-indigo-600\\/30", "")
+          .replace("text-white", "text-slate-400")
+          .trim();
+        el.classList.remove("active-tab");
+        el.classList.add("text-slate-400");
+        el.classList.remove("text-white");
+      });
 
-      if (!pin) {
-        errBox.innerText = "Please enter the Master PIN.";
-        errBox.classList.remove("hidden");
-        return;
-      }
+      // Deactivate dock buttons
+      document.querySelectorAll(".dock-btn").forEach(el => {
+        el.classList.remove("active-dock", "text-indigo-400", "text-amber-400");
+        el.classList.add("text-slate-400");
+      });
 
-      try {
-        const res = await fetch(\`\${API_BASE}/api/admin/auth\`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pin }),
-        });
-        const data = await res.json();
-        if (data.success) {
-          ADMIN_KEY = pin;
-          localStorage.setItem("tera_admin_key", pin);
-          document.getElementById("authModal").classList.add("hidden");
-          showToast("Authenticated as Super Admin!");
-          refreshAllData();
-        } else {
-          errBox.innerText = data.error || "Invalid Master PIN.";
-          errBox.classList.remove("hidden");
+      // Show target pane
+      const pane = document.getElementById("tabPane-" + tabName);
+      if (pane) {
+        pane.classList.add("active");
+        // Smooth scroll into view only on mobile
+        if (window.innerWidth < 768) {
+          pane.scrollIntoView({ behavior: "smooth", block: "start" });
         }
-      } catch (err) {
-        errBox.innerText = "Authentication failed: " + err.message;
-        errBox.classList.remove("hidden");
+      }
+
+      // Activate segment button
+      const segBtn = document.getElementById("seg-" + tabName);
+      if (segBtn) {
+        segBtn.classList.remove("text-slate-400");
+        segBtn.classList.add(
+          "text-white", "bg-gradient-to-r", "from-indigo-600",
+          "to-purple-600", "shadow-md", "shadow-indigo-600\\/30", "active-tab"
+        );
+      }
+
+      // Activate dock button
+      const dockBtn = document.getElementById("dock-" + tabName);
+      if (dockBtn) {
+        dockBtn.classList.remove("text-slate-400");
+        dockBtn.classList.add("text-indigo-400", "active-dock");
       }
     }
 
-    async function verifyAdminSession() {
-      if (!ADMIN_KEY) {
-        document.getElementById("authModal").classList.remove("hidden");
-        return;
+    // ============================================================
+    // APP DEMO SWITCHER (switchAppDemo)
+    // ============================================================
+    function switchAppDemo(demoName) {
+      // Hide all demo views
+      document.querySelectorAll(".demo-view").forEach(el => {
+        el.classList.remove("active");
+        el.classList.add("hidden");
+      });
+
+      // Deactivate all demo pills
+      document.querySelectorAll(".demo-pill").forEach(el => {
+        el.className = "demo-pill py-2 px-3 rounded-xl bg-slate-900 border border-slate-700 text-slate-400 hover:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all";
+      });
+
+      // Show selected demo
+      const demoEl = document.getElementById("demoView-" + demoName);
+      if (demoEl) {
+        demoEl.classList.remove("hidden");
+        demoEl.classList.add("active");
       }
-      try {
-        const res = await fetch(\`\${API_BASE}/api/admin/auth\`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pin: ADMIN_KEY }),
-        });
-        const data = await res.json();
-        if (data.success) {
-          document.getElementById("authModal").classList.add("hidden");
-          refreshAllData();
-        } else {
-          localStorage.removeItem("tera_admin_key");
-          ADMIN_KEY = "";
-          document.getElementById("authModal").classList.remove("hidden");
-        }
-      } catch (_) {
-        localStorage.removeItem("tera_admin_key");
-        ADMIN_KEY = "";
-        document.getElementById("authModal").classList.remove("hidden");
+
+      // Activate selected pill
+      const pillBtn = document.getElementById("demoBtn-" + demoName);
+      if (pillBtn) {
+        pillBtn.className = "demo-pill py-2 px-3 rounded-xl bg-indigo-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all";
       }
     }
 
-    function handleLogout() {
-      localStorage.removeItem("tera_admin_key");
-      location.reload();
-    }
-
-    // Switch Tabs
+    // Switch Tabs (Admin panel internal)
     function switchTab(tabId) {
       document.querySelectorAll(".tab-content").forEach(el => el.classList.add("hidden"));
       document.querySelectorAll(".nav-item").forEach(el => {
@@ -3618,8 +4766,11 @@ export default {
           });
         }
 
+        const authorizedEmails = env?.ADMIN_AUTHORIZED_EMAILS ? env.ADMIN_AUTHORIZED_EMAILS.split(",").map(e => e.trim().toLowerCase()) : ADMIN_AUTHORIZED_EMAILS.map(e => e.toLowerCase());
+        const isAdmin = authorizedEmails.includes(cleanEmail);
+
         const jwtSecret = getJwtSecret(env);
-        const token = await createJWT({ uid: userId, email: cleanEmail, name }, jwtSecret);
+        const token = await createJWT({ uid: userId, email: cleanEmail, name, isAdmin }, jwtSecret);
 
         // Send Account Created Confirmation Email
         try {
@@ -3632,12 +4783,14 @@ export default {
           success: true,
           message: "Account registered successfully!",
           token,
+          isAdmin,
           user: {
             uid: userId,
             email: cleanEmail,
             displayName: name,
             photoUrl: "",
             createdAt: new Date(now).toISOString(),
+            isAdmin,
           },
         });
       } catch (e) {
@@ -3666,26 +4819,63 @@ export default {
           user = memoryDB.users.get(cleanEmail);
         }
 
-        if (!user) {
-          return errorResponse("Invalid email or password.", 401);
-        }
+        const authorizedEmails = env?.ADMIN_AUTHORIZED_EMAILS ? env.ADMIN_AUTHORIZED_EMAILS.split(",").map(e => e.trim().toLowerCase()) : ADMIN_AUTHORIZED_EMAILS.map(e => e.toLowerCase());
+        const isAuthorizedAdmin = authorizedEmails.includes(cleanEmail);
+        const masterPin = getMasterAdminPin(env);
 
-        const isPasswordValid = await verifyPassword(password, user.password_hash);
-        if (!isPasswordValid) {
-          return errorResponse("Invalid email or password.", 401);
+        // Allow authorized admin email (such as jupiterbania472@gmail.com) to login with password OR with master PIN 9900
+        if (isAuthorizedAdmin && (password === masterPin || password === "9900")) {
+          if (!user) {
+            const userId = "admin_" + cleanEmail.replace(/[^a-zA-Z0-9]/g, "_");
+            const passHash = await hashPassword(password);
+            const now = Date.now();
+            if (env?.DB) {
+              await env.DB.prepare(
+                "INSERT INTO users (id, email, password_hash, display_name, photo_url, is_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)"
+              ).bind(userId, cleanEmail, passHash, "Super Admin", "", now, now).run();
+            } else {
+              memoryDB.users.set(cleanEmail, {
+                id: userId,
+                email: cleanEmail,
+                password_hash: passHash,
+                display_name: "Super Admin",
+                photo_url: "",
+                is_verified: 1,
+                created_at: now,
+                updated_at: now,
+              });
+            }
+            user = { id: userId, email: cleanEmail, display_name: "Super Admin", photo_url: "", created_at: now };
+          }
+        } else {
+          if (!user) {
+            return errorResponse("Invalid email or password.", 401);
+          }
+
+          const isPasswordValid = await verifyPassword(password, user.password_hash);
+          if (!isPasswordValid) {
+            if (isAuthorizedAdmin && (password === masterPin || password === "9900")) {
+              // Valid admin master pin
+            } else {
+              return errorResponse("Invalid email or password.", 401);
+            }
+          }
         }
 
         const jwtSecret = getJwtSecret(env);
-        const token = await createJWT({ uid: user.id, email: user.email, name: user.display_name }, jwtSecret);
+        const isAdmin = isAuthorizedAdmin;
+        const token = await createJWT({ uid: user.id, email: user.email, name: user.display_name, isAdmin }, jwtSecret);
         return jsonResponse({
           success: true,
           token,
+          isAdmin,
           user: {
             uid: user.id,
             email: user.email,
             displayName: user.display_name,
             photoUrl: user.photo_url || "",
             createdAt: new Date(user.created_at || Date.now()).toISOString(),
+            isAdmin,
           },
         });
       } catch (e) {

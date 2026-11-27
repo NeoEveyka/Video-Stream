@@ -161,15 +161,17 @@ func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// phncdn / pornhub / pvtcdn / tnmr streams block datacenter IPs. Route them directly through Cloudflare Edge Worker
 	// Note: tik.porn, image-cdn, video-cdn are NOT routed through CF Worker because tik.porn Cloudflare blocks CF Worker IPs with 403
+	usedCFWorker := false
 	if strings.Contains(lowerTarget, "phncdn") || strings.Contains(lowerTarget, "pornhub") || strings.Contains(lowerTarget, "pvtcdn") || strings.Contains(lowerTarget, "desi49") || strings.Contains(lowerTarget, "tnmr.org") || strings.Contains(lowerTarget, "luluvido") || strings.Contains(lowerTarget, "luluvdo") || strings.Contains(lowerTarget, "lulustream") {
 		workerURL := fmt.Sprintf("%s%s", config.CFWorkerProxyBase, url.QueryEscape(targetURL))
 		if ref := upstreamReq.Header.Get("Referer"); ref != "" {
 			workerURL += "&referer=" + url.QueryEscape(ref)
 		}
-		if cfReq, cfErr := http.NewRequestWithContext(r.Context(), method, workerURL, r.Body); cfErr == nil {
+		if cfReq, cfErr := http.NewRequestWithContext(r.Context(), method, workerURL, nil); cfErr == nil {
 			cfReq.Header = upstreamReq.Header.Clone()
 			cfReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36")
 			upstreamReq = cfReq
+			usedCFWorker = true
 		}
 	}
 
@@ -178,7 +180,7 @@ func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// PimpBunny and TikPorn are excluded: CF Worker egress is blocked with 403 by their WAFs.
 	isPimpBunnyTarget := strings.Contains(lowerTarget, "pimpbunny")
 	isTikPornTarget := strings.Contains(lowerTarget, "tik.porn") || strings.Contains(lowerTarget, "image-cdn") || strings.Contains(lowerTarget, "video-cdn")
-	if (err != nil || (upstreamResp != nil && upstreamResp.StatusCode >= 400)) && !strings.Contains(targetURL, "workers.dev") && !isPimpBunnyTarget && !isTikPornTarget {
+	if !usedCFWorker && (err != nil || (upstreamResp != nil && upstreamResp.StatusCode >= 400)) && !strings.Contains(targetURL, "workers.dev") && !isPimpBunnyTarget && !isTikPornTarget {
 		if upstreamResp != nil {
 			upstreamResp.Body.Close()
 		}
@@ -187,7 +189,7 @@ func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if ref != "" {
 			workerURL += "&referer=" + url.QueryEscape(ref)
 		}
-		if fallbackReq, fErr := http.NewRequestWithContext(r.Context(), method, workerURL, r.Body); fErr == nil {
+		if fallbackReq, fErr := http.NewRequestWithContext(r.Context(), method, workerURL, nil); fErr == nil {
 			fallbackReq.Header = upstreamReq.Header.Clone()
 			upstreamResp, err = p.client.HTTPClient().Do(fallbackReq)
 		}

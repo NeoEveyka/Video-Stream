@@ -3,7 +3,10 @@ import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import '../models/link_model.dart';
+import '../services/app_media_kit_video_player.dart';
 import '../services/global_playback_manager.dart';
+import '../services/media_notification_service.dart';
+import '../services/playback_settings_service.dart';
 import '../views/player/video_player_screen.dart';
 
 import 'package:flutter/scheduler.dart';
@@ -63,6 +66,57 @@ class InAppMiniPlayerProvider extends ChangeNotifier {
       return _youtubeController?.value.playerState == PlayerState.buffering;
     }
     return _videoPlayerController?.value.isBuffering ?? false;
+  }
+
+  Duration get position {
+    if (_isYouTube) {
+      return _youtubeController?.value.position ?? Duration.zero;
+    }
+    if (_videoPlayerController == null) return Duration.zero;
+    final livePos = AppMediaKitVideoPlayer.getLivePosition(_videoPlayerController!);
+    return (livePos != null && livePos > Duration.zero)
+        ? livePos
+        : _videoPlayerController!.value.position;
+  }
+
+  Duration get duration {
+    if (_isYouTube) {
+      return _youtubeController?.metadata.duration ?? Duration.zero;
+    }
+    return _videoPlayerController?.value.duration ?? Duration.zero;
+  }
+
+  double get progress {
+    final durMs = duration.inMilliseconds;
+    if (durMs <= 0) return 0.0;
+    return (position.inMilliseconds / durMs).clamp(0.0, 1.0);
+  }
+
+  void seekRelative(Duration delta) {
+    if (_isYouTube && _youtubeController != null) {
+      final dur = _youtubeController!.metadata.duration;
+      var target = _youtubeController!.value.position + delta;
+      if (target < Duration.zero) target = Duration.zero;
+      if (dur > Duration.zero && target > dur) target = dur;
+      _youtubeController!.seekTo(target);
+      notifyListeners();
+      return;
+    }
+    final controller = _videoPlayerController;
+    if (controller == null || !controller.value.isInitialized) return;
+    final dur = controller.value.duration;
+    var target = position + delta;
+    if (target < Duration.zero) target = Duration.zero;
+    if (dur > Duration.zero && target >= dur) {
+      target = dur > const Duration(seconds: 1)
+          ? dur - const Duration(milliseconds: 300)
+          : dur;
+    }
+    try {
+      controller.value = controller.value.copyWith(position: target);
+    } catch (_) {}
+    AppMediaKitVideoPlayer.seek(controller, target);
+    notifyListeners();
   }
 
   void setExtractingInBackground(bool value) {
@@ -144,6 +198,7 @@ class InAppMiniPlayerProvider extends ChangeNotifier {
     _playlistIndex = 0;
     _isVisible = false;
     _isExtractingInBackground = false;
+    MediaNotificationService.dismissMediaNotification();
 
     notifyListeners();
   }
@@ -181,6 +236,49 @@ class InAppMiniPlayerProvider extends ChangeNotifier {
       } catch (_) {}
       notifyListeners();
     }
+  }
+
+  void _showMiniPlayerBackgroundNotification() {
+    if (!_isVisible || _currentLink == null) return;
+    MediaNotificationService.showMediaNotification(
+      title: _currentLink!.title.isNotEmpty
+          ? _currentLink!.title
+          : "Background Media Player",
+      subtitle: isPlaying ? "Playing in background" : "Paused",
+      isPlaying: isPlaying,
+      thumbnailUrl: _currentLink!.thumbnailUrl,
+      onRewind10: () => seekRelative(const Duration(seconds: -10)),
+      onPlayPause: () {
+        togglePlayPause();
+        Future.delayed(const Duration(milliseconds: 120), () {
+          if (_isVisible) _showMiniPlayerBackgroundNotification();
+        });
+      },
+      onForward10: () => seekRelative(const Duration(seconds: 10)),
+      onStop: () => dismissMiniPlayer(),
+    );
+  }
+
+  void onAppPaused() {
+    if (!_isVisible) {
+      forcePauseIfInvisible();
+      return;
+    }
+    if (PlaybackSettingsService.backgroundPlay && isPlaying) {
+      _showMiniPlayerBackgroundNotification();
+    } else {
+      try {
+        _videoPlayerController?.pause();
+        _chewieController?.pause();
+        _youtubeController?.pause();
+      } catch (_) {}
+      MediaNotificationService.dismissMediaNotification();
+      notifyListeners();
+    }
+  }
+
+  void onAppResumed() {
+    MediaNotificationService.dismissMediaNotification();
   }
 
   void restoreToFullScreen(BuildContext context) {

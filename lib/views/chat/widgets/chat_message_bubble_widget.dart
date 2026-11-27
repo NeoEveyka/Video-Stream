@@ -327,6 +327,35 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         ? screenWidth * (_isAlbum ? 0.82 : 0.78)
         : (_isAlbum ? 440.0 : 380.0);
 
+    final bool isCardShare = message.type == DirectMessageType.linkShare ||
+        message.type == DirectMessageType.watchPartyInvite;
+
+    final BorderRadius bubbleBorderRadius = isStickerOrAnimated
+        ? BorderRadius.circular(12)
+        : (isCardShare
+            ? BorderRadius.circular(16)
+            : BorderRadius.only(
+                topLeft: const Radius.circular(18),
+                topRight: const Radius.circular(18),
+                bottomLeft: Radius.circular(isMe ? 18 : 4),
+                bottomRight: Radius.circular(isMe ? 4 : 18),
+              ));
+
+    final Border? bubbleBorder = isStickerOrAnimated
+        ? null
+        : Border.all(
+            color: isMe
+                ? (currentTheme.isLight
+                    ? const Color(0xFFB8D8F4)
+                    : currentTheme.accentColor.withValues(
+                        alpha: 0.35,
+                      ))
+                : (currentTheme.isLight
+                    ? const Color(0xFFDED3C4)
+                    : const Color(0xFF334155)),
+            width: isCardShare ? 1.0 : 0.9,
+          );
+
     final bubbleContainer = Container(
       constraints: BoxConstraints(maxWidth: maxBubbleWidth),
       child: Stack(
@@ -346,14 +375,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                               : currentTheme.bubbleColorOther.withValues(
                                   alpha: 0.95,
                                 )),
-                    borderRadius: isStickerOrAnimated
-                        ? BorderRadius.circular(12)
-                        : BorderRadius.only(
-                            topLeft: const Radius.circular(18),
-                            topRight: const Radius.circular(18),
-                            bottomLeft: Radius.circular(isMe ? 18 : 4),
-                            bottomRight: Radius.circular(isMe ? 4 : 18),
-                          ),
+                    borderRadius: bubbleBorderRadius,
                     border: isStickerOrAnimated
                         ? Border.all(color: AppColors.primaryLight, width: 2.0)
                         : Border.all(color: AppColors.primaryLight, width: 2.4),
@@ -369,6 +391,15 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                             ),
                           ],
                   ),
+                  foregroundDecoration: isStickerOrAnimated
+                      ? null
+                      : BoxDecoration(
+                          borderRadius: bubbleBorderRadius,
+                          border: Border.all(
+                            color: AppColors.primaryLight,
+                            width: 2.2,
+                          ),
+                        ),
                   clipBehavior: (isMediaMessage && !isStickerOrAnimated)
                       ? Clip.antiAlias
                       : Clip.none,
@@ -398,28 +429,8 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                         : (isMe
                               ? currentTheme.bubbleColorMe
                               : currentTheme.bubbleColorOther),
-                    borderRadius: isStickerOrAnimated
-                        ? BorderRadius.circular(12)
-                        : BorderRadius.only(
-                            topLeft: const Radius.circular(18),
-                            topRight: const Radius.circular(18),
-                            bottomLeft: Radius.circular(isMe ? 18 : 4),
-                            bottomRight: Radius.circular(isMe ? 4 : 18),
-                          ),
-                    border: isStickerOrAnimated
-                        ? null
-                        : Border.all(
-                            color: isMe
-                                ? (currentTheme.isLight
-                                      ? const Color(0xFFCBE3F8)
-                                      : currentTheme.accentColor.withValues(
-                                          alpha: 0.28,
-                                        ))
-                                : (currentTheme.isLight
-                                      ? const Color(0xFFE8DED2)
-                                      : const Color(0xFF334155)),
-                            width: 0.9,
-                          ),
+                    borderRadius: bubbleBorderRadius,
+                    border: bubbleBorder,
                     boxShadow: isStickerOrAnimated
                         ? null
                         : [
@@ -432,6 +443,12 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                             ),
                           ],
                   ),
+                  foregroundDecoration: isStickerOrAnimated
+                      ? null
+                      : BoxDecoration(
+                          borderRadius: bubbleBorderRadius,
+                          border: bubbleBorder,
+                        ),
                   clipBehavior: (isMediaMessage && !isStickerOrAnimated)
                       ? Clip.antiAlias
                       : Clip.none,
@@ -2725,59 +2742,72 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
           // 1. Cinematic 16:9 Thumbnail Header with Play Button & Badges
           InkWell(
             onTap: openPlayback,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(16),
+            ),
             child: AspectRatio(
               aspectRatio: 16 / 9,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // Base image / placeholder
-                  Container(
-                    color: const Color(0xFF141923),
-                    child: thumbnailUrl.isNotEmpty
-                        ? FastNetworkImage(
-                            imageUrl: thumbnailUrl,
-                            fit: BoxFit.cover,
-                            memCacheWidth: 600,
-                          )
-                        : Container(
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
+              child: ClipRRect(
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(16),
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Base image / placeholder
+                    Container(
+                      color: const Color(0xFF141923),
+                      child: thumbnailUrl.isNotEmpty
+                          ? FastNetworkImage(
+                              imageUrl: thumbnailUrl,
+                              fit: BoxFit.cover,
+                              memCacheWidth: 600,
+                              borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(16),
                               ),
-                            ),
-                            child: Center(
-                              child: Icon(
-                                isImage
-                                    ? Icons.image_rounded
-                                    : Icons.movie_filter_rounded,
-                                color: currentTheme.accentColor.withValues(
-                                  alpha: 0.8,
+                            )
+                          : Container(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
                                 ),
-                                size: 42,
+                              ),
+                              child: Center(
+                                child: Icon(
+                                  isImage
+                                      ? Icons.image_rounded
+                                      : Icons.movie_filter_rounded,
+                                  color: currentTheme.accentColor.withValues(
+                                    alpha: 0.8,
+                                  ),
+                                  size: 42,
+                                ),
                               ),
                             ),
-                          ),
-                  ),
+                    ),
 
-                  // Cinematic Top & Bottom Vignette Gradients
-                  Positioned.fill(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.black.withValues(alpha: 0.55),
-                            Colors.transparent,
-                            Colors.black.withValues(alpha: 0.65),
-                          ],
-                          stops: const [0.0, 0.45, 1.0],
+                    // Cinematic Top & Bottom Vignette Gradients
+                    Positioned.fill(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(16),
+                          ),
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.black.withValues(alpha: 0.55),
+                              Colors.transparent,
+                              Colors.black.withValues(alpha: 0.65),
+                            ],
+                            stops: const [0.0, 0.45, 1.0],
+                          ),
                         ),
                       ),
                     ),
-                  ),
 
                   // Top Badges Row
                   Positioned(
@@ -2935,6 +2965,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
               ),
             ),
           ),
+        ),
 
           // 2. Structured Metadata & Content Section
           Padding(
@@ -3147,14 +3178,14 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: const Color(0xFFA855F7).withValues(alpha: 0.4),
           width: 1,
         ),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -3399,14 +3430,14 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: const Color(0xFFFF334B).withValues(alpha: 0.4),
           width: 1,
         ),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

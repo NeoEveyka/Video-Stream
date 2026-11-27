@@ -5,6 +5,7 @@ import '../../../models/desi49_model.dart';
 import '../../../services/desi49_service.dart';
 import '../../../utils/responsive_util.dart';
 import '../../../utils/back_to_top_helper.dart';
+import '../../../widgets/skeleton_loader.dart';
 import 'widgets/desi49_video_card.dart';
 
 /// Central Explorer Screen for Desi49 Adult Streams Plugin
@@ -46,11 +47,24 @@ class _Desi49ExplorerScreenState extends State<Desi49ExplorerScreen> {
   bool _isLoading = true;
   bool _isLoadingMore = false;
   bool _isRefreshing = false;
+  bool _hasMore = true;
   bool _isGridView = false;
   int _currentPage = 1;
+  int _requestId = 0;
   String _selectedCategorySlug = '';
   String _activeSearchQuery = '';
   bool _isSearchOpen = false;
+
+  static const List<String> _quickSearchTags = [
+    'Indian',
+    'Desi',
+    'Bhabhi',
+    'Aunty',
+    'MMS',
+    'Hardcore',
+    'Exclusive',
+    'Threesome',
+  ];
 
   @override
   void initState() {
@@ -72,45 +86,74 @@ class _Desi49ExplorerScreenState extends State<Desi49ExplorerScreen> {
         _scrollController.position.pixels >=
             _scrollController.position.maxScrollExtent - 450 &&
         !_isLoading &&
-        !_isLoadingMore) {
+        !_isLoadingMore &&
+        _hasMore) {
       _loadMore();
     }
   }
 
-  Future<void> _fetchVideos({bool refresh = false}) async {
+  void _checkAndAutoLoadMoreIfViewportNotFull() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_scrollController.hasClients ||
+          _isLoading ||
+          _isLoadingMore ||
+          !_hasMore) {
+        return;
+      }
+      if (_scrollController.position.maxScrollExtent <= 120) {
+        _loadMore();
+      }
+    });
+  }
+
+  Future<void> _fetchVideos({bool refresh = false, bool showSkeleton = false}) async {
+    final reqId = ++_requestId;
+    final reqQuery = _activeSearchQuery;
+    final reqCat = _selectedCategorySlug;
+
     if (refresh) {
       _currentPage = 1;
-      setState(() => _isRefreshing = true);
-    } else {
-      setState(() => _isLoading = true);
+      _hasMore = true;
     }
+
+    setState(() {
+      if (showSkeleton || !refresh || _videos.isEmpty) {
+        _isLoading = true;
+        if (showSkeleton) _videos = [];
+      } else {
+        _isRefreshing = true;
+      }
+    });
 
     try {
       List<Desi49VideoItem> results;
-      if (_activeSearchQuery.isNotEmpty) {
+      if (reqQuery.isNotEmpty) {
         results = await Desi49Service.instance.searchVideos(
-          _activeSearchQuery,
+          reqQuery,
           page: _currentPage,
           refresh: refresh,
         );
       } else {
         results = await Desi49Service.instance.fetchVideos(
           page: _currentPage,
-          categorySlug: _selectedCategorySlug.isNotEmpty ? _selectedCategorySlug : null,
+          categorySlug: reqCat.isNotEmpty ? reqCat : null,
           refresh: refresh,
         );
       }
 
-      if (mounted) {
+      if (mounted && reqId == _requestId && reqQuery == _activeSearchQuery && reqCat == _selectedCategorySlug) {
         setState(() {
           _videos = results;
+          _hasMore = results.isNotEmpty;
           _isLoading = false;
           _isRefreshing = false;
         });
+        _checkAndAutoLoadMoreIfViewportNotFull();
       }
     } catch (e) {
       debugPrint("Error in Desi49Explorer _fetchVideos: $e");
-      if (mounted) {
+      if (mounted && reqId == _requestId) {
         setState(() {
           _isLoading = false;
           _isRefreshing = false;
@@ -120,71 +163,97 @@ class _Desi49ExplorerScreenState extends State<Desi49ExplorerScreen> {
   }
 
   Future<void> _loadMore() async {
-    if (_isLoadingMore) return;
+    if (_isLoadingMore || !_hasMore) return;
+    final reqId = _requestId;
+    final reqQuery = _activeSearchQuery;
+    final reqCat = _selectedCategorySlug;
+    final nextPage = _currentPage + 1;
+
     setState(() => _isLoadingMore = true);
 
     try {
-      final nextPage = _currentPage + 1;
       List<Desi49VideoItem> moreResults;
 
-      if (_activeSearchQuery.isNotEmpty) {
+      if (reqQuery.isNotEmpty) {
         moreResults = await Desi49Service.instance.searchVideos(
-          _activeSearchQuery,
+          reqQuery,
           page: nextPage,
         );
       } else {
         moreResults = await Desi49Service.instance.fetchVideos(
           page: nextPage,
-          categorySlug: _selectedCategorySlug.isNotEmpty ? _selectedCategorySlug : null,
+          categorySlug: reqCat.isNotEmpty ? reqCat : null,
         );
       }
 
-      if (mounted) {
-        setState(() {
-          _currentPage = nextPage;
+      if (!mounted || reqId != _requestId || reqQuery != _activeSearchQuery || reqCat != _selectedCategorySlug) {
+        if (mounted) setState(() => _isLoadingMore = false);
+        return;
+      }
+
+      setState(() {
+        if (moreResults.isEmpty) {
+          _hasMore = false;
+        } else {
           final existingIds = _videos.map((v) => v.id).toSet();
           final uniqueMore = moreResults.where((v) => !existingIds.contains(v.id)).toList();
-          _videos.addAll(uniqueMore);
-          _isLoadingMore = false;
-        });
-      }
+          if (uniqueMore.isEmpty) {
+            _hasMore = false;
+          } else {
+            _currentPage = nextPage;
+            _videos.addAll(uniqueMore);
+          }
+        }
+        _isLoadingMore = false;
+      });
     } catch (e) {
       debugPrint("Error in Desi49Explorer _loadMore: $e");
       if (mounted) setState(() => _isLoadingMore = false);
     }
   }
 
-  void _onSearchChanged(String val) {
+  void _onSearchChanged(String val, {bool immediate = false}) {
+    setState(() {});
     _debounceTimer?.cancel();
-    _debounceTimer = Timer(const Duration(milliseconds: 500), () {
-      if (mounted) {
+    final trimmed = val.trim();
+    _debounceTimer = Timer(
+      immediate ? Duration.zero : const Duration(milliseconds: 420),
+      () {
+        if (!mounted) return;
+        if (trimmed == _activeSearchQuery && _videos.isNotEmpty) return;
         setState(() {
-          _activeSearchQuery = val.trim();
+          _activeSearchQuery = trimmed;
           _currentPage = 1;
+          _hasMore = true;
+          _videos = [];
+          _isLoading = true;
         });
-        _fetchVideos(refresh: true);
-      }
-    });
+        _fetchVideos(refresh: true, showSkeleton: true);
+      },
+    );
   }
 
   void _selectCategory(String slug) {
     if (_selectedCategorySlug == slug && _activeSearchQuery.isEmpty) return;
+    _debounceTimer?.cancel();
     setState(() {
       _selectedCategorySlug = slug;
       _activeSearchQuery = '';
       _searchController.clear();
       _isSearchOpen = false;
       _currentPage = 1;
+      _hasMore = true;
+      _videos = [];
+      _isLoading = true;
     });
-    // Scroll to top smoothly when switching categories
     if (_scrollController.hasClients) {
       _scrollController.animateTo(
         0,
-        duration: const Duration(milliseconds: 250),
+        duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
       );
     }
-    _fetchVideos(refresh: false);
+    _fetchVideos(refresh: false, showSkeleton: true);
   }
 
   @override
@@ -192,7 +261,24 @@ class _Desi49ExplorerScreenState extends State<Desi49ExplorerScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final effectiveBg = isDark ? bgDark : const Color(0xFFF5F5FA);
 
-    return AutoScrollBackScope(
+    return PopScope(
+      canPop: !_isSearchOpen && _activeSearchQuery.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_isSearchOpen || _activeSearchQuery.isNotEmpty) {
+          FocusScope.of(context).unfocus();
+          final hadQuery = _activeSearchQuery.isNotEmpty;
+          setState(() {
+            _isSearchOpen = false;
+            _activeSearchQuery = '';
+            _searchController.clear();
+          });
+          if (hadQuery) {
+            _fetchVideos(refresh: true, showSkeleton: true);
+          }
+        }
+      },
+      child: AutoScrollBackScope(
       controller: _scrollController,
       child: Scaffold(
         backgroundColor: effectiveBg,
@@ -237,23 +323,60 @@ class _Desi49ExplorerScreenState extends State<Desi49ExplorerScreen> {
                             else
                               _buildSliverFeed(context),
 
-                            // Infinite Scroll Bottom Loader
+                            // Infinite Scroll Bottom Loader / End Footer
                             SliverToBoxAdapter(
                               child: _isLoadingMore
-                                  ? const Padding(
-                                      padding: EdgeInsets.symmetric(vertical: 24),
-                                      child: Center(
-                                        child: SizedBox(
-                                          width: 28,
-                                          height: 28,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2.5,
-                                            color: brandPrimary,
+                                  ? Padding(
+                                      padding: const EdgeInsets.symmetric(vertical: 20),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2.2,
+                                              color: brandPrimary,
+                                            ),
                                           ),
-                                        ),
+                                          const SizedBox(width: 10),
+                                          Text(
+                                            _activeSearchQuery.isNotEmpty
+                                                ? "Loading search page ${_currentPage + 1}..."
+                                                : "Loading page ${_currentPage + 1}...",
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: isDark ? Colors.white60 : Colors.black54,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     )
-                                  : const SizedBox(height: 28),
+                                  : (!_hasMore && _videos.isNotEmpty)
+                                      ? Padding(
+                                          padding: const EdgeInsets.symmetric(vertical: 18),
+                                          child: Center(
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                              decoration: BoxDecoration(
+                                                color: isDark
+                                                    ? Colors.white.withValues(alpha: 0.05)
+                                                    : Colors.black.withValues(alpha: 0.04),
+                                                borderRadius: BorderRadius.circular(16),
+                                              ),
+                                              child: Text(
+                                                "End of results • ${_videos.length} videos",
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: isDark ? Colors.white54 : Colors.black54,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        )
+                                      : const SizedBox(height: 28),
                             ),
                           ],
                         ),
@@ -262,27 +385,20 @@ class _Desi49ExplorerScreenState extends State<Desi49ExplorerScreen> {
         ],
       ),
     ),
+    ),
     );
   }
 
-  /// Modern, Structured Header with safe back navigation
+  /// Slim, Structured Header (No back icon)
   PreferredSizeWidget _buildAppBar(bool isDark) {
-    final canPop = Navigator.canPop(context);
     return AppBar(
       backgroundColor: isDark ? const Color(0xFF141420) : Colors.white,
+      toolbarHeight: 50,
       elevation: 0,
+      scrolledUnderElevation: 0,
       automaticallyImplyLeading: false,
-      leading: canPop
-          ? IconButton(
-              icon: Icon(
-                Icons.arrow_back_ios_new_rounded,
-                color: isDark ? Colors.white : Colors.black87,
-                size: 20,
-              ),
-              onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
-            )
-          : null,
-      titleSpacing: canPop ? 0 : 16,
+      leading: null,
+      titleSpacing: 14,
       title: Row(
         children: [
           // 18+ Badge
@@ -294,11 +410,11 @@ class _Desi49ExplorerScreenState extends State<Desi49ExplorerScreen> {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(8),
               boxShadow: [
                 BoxShadow(
-                  color: brandPrimary.withValues(alpha: 0.4),
-                  blurRadius: 7,
+                  color: brandPrimary.withValues(alpha: 0.35),
+                  blurRadius: 6,
                   offset: const Offset(0, 2),
                 ),
               ],
@@ -307,78 +423,62 @@ class _Desi49ExplorerScreenState extends State<Desi49ExplorerScreen> {
               "18+",
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 10.5,
+                fontSize: 10,
                 fontWeight: FontWeight.w900,
-                letterSpacing: 0.5,
+                letterSpacing: 0.4,
               ),
             ),
           ),
           const SizedBox(width: 9),
-          // Brand Title & Status Indicator
+          // Brand Title & Live Pill
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+            child: Row(
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      "Desi49",
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: isDark ? Colors.white : Colors.black87,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      "Streams",
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: isDark ? Colors.white60 : Colors.black54,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                  ],
+                Text(
+                  "Desi49",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: isDark ? Colors.white : Colors.black87,
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.4,
+                  ),
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF00E676),
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF00E676).withValues(alpha: 0.6),
-                            blurRadius: 4,
-                          ),
-                        ],
-                      ),
+                const SizedBox(width: 7),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF00E676).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: const Color(0xFF00E676).withValues(alpha: 0.35),
+                      width: 0.7,
                     ),
-                    const SizedBox(width: 4),
-                    const Flexible(
-                      child: Text(
-                        "Direct 10Gbps • Active",
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 5,
+                        height: 5,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF00E676),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Text(
+                        "LIVE",
                         style: TextStyle(
                           fontSize: 9.5,
                           color: Color(0xFF00E676),
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.4,
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -490,8 +590,8 @@ class _Desi49ExplorerScreenState extends State<Desi49ExplorerScreen> {
           borderRadius: BorderRadius.circular(10),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
-            width: 36,
-            height: 36,
+            width: 34,
+            height: 34,
             decoration: BoxDecoration(
               color: isActive
                   ? brandPrimary.withValues(alpha: 0.15)
@@ -519,8 +619,8 @@ class _Desi49ExplorerScreenState extends State<Desi49ExplorerScreen> {
       child: Material(
         color: Colors.transparent,
         child: Container(
-          width: 36,
-          height: 36,
+          width: 34,
+          height: 34,
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF1E1E2C) : const Color(0xFFEFEFF4),
             borderRadius: BorderRadius.circular(10),
@@ -614,7 +714,7 @@ class _Desi49ExplorerScreenState extends State<Desi49ExplorerScreen> {
     );
   }
 
-  /// Animated search input bar with smooth expansion
+  /// Animated search input bar with quick search tags
   Widget _buildAnimatedSearchBar(bool isDark) {
     final showBar = _isSearchOpen || _activeSearchQuery.isNotEmpty;
     return AnimatedSize(
@@ -622,46 +722,104 @@ class _Desi49ExplorerScreenState extends State<Desi49ExplorerScreen> {
       curve: Curves.easeInOutCubic,
       child: showBar
           ? Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
               color: isDark ? const Color(0xFF141420) : Colors.white,
-              child: Container(
-                height: 42,
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E1E2C) : const Color(0xFFEEEEF2),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: brandPrimary.withValues(alpha: 0.4),
-                    width: 1,
-                  ),
-                ),
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: _onSearchChanged,
-                  autofocus: _isSearchOpen && _activeSearchQuery.isEmpty,
-                  style: TextStyle(
-                    color: isDark ? Colors.white : Colors.black87,
-                    fontSize: 13.5,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: "Search Desi49 videos (e.g. Bhabhi, MMS, Indian)...",
-                    hintStyle: TextStyle(
-                      color: isDark ? Colors.white38 : Colors.black38,
-                      fontSize: 13,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF1E1E2C) : const Color(0xFFEEEEF2),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: brandPrimary.withValues(alpha: 0.45),
+                        width: 1,
+                      ),
                     ),
-                    prefixIcon: const Icon(Icons.search_rounded, color: brandPrimary, size: 20),
-                    suffixIcon: _searchController.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear_rounded, size: 18),
-                            onPressed: () {
-                              _searchController.clear();
-                              _onSearchChanged('');
-                            },
-                          )
-                        : null,
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (val) => _onSearchChanged(val),
+                      onSubmitted: (val) => _onSearchChanged(val, immediate: true),
+                      textInputAction: TextInputAction.search,
+                      autofocus: _isSearchOpen && _activeSearchQuery.isEmpty,
+                      style: TextStyle(
+                        color: isDark ? Colors.white : Colors.black87,
+                        fontSize: 13.5,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: "Search Desi49 videos (e.g. Bhabhi, MMS, Indian)...",
+                        hintStyle: TextStyle(
+                          color: isDark ? Colors.white38 : Colors.black38,
+                          fontSize: 12.5,
+                        ),
+                        prefixIcon: const Icon(Icons.search_rounded, color: brandPrimary, size: 19),
+                        suffixIcon: _searchController.text.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear_rounded, size: 17),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  _onSearchChanged('', immediate: true);
+                                },
+                              )
+                            : null,
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 9),
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 7),
+                  SizedBox(
+                    height: 28,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      itemCount: _quickSearchTags.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 6),
+                      itemBuilder: (context, idx) {
+                        final tag = _quickSearchTags[idx];
+                        final isSelected = _activeSearchQuery.toLowerCase() == tag.toLowerCase();
+                        return GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            _searchController.text = tag;
+                            _searchController.selection = TextSelection.fromPosition(
+                              TextPosition(offset: tag.length),
+                            );
+                            _onSearchChanged(tag, immediate: true);
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? brandPrimary
+                                  : (isDark ? const Color(0xFF1E1E2C) : const Color(0xFFEEEEF2)),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: isSelected
+                                    ? brandPrimary
+                                    : (isDark ? Colors.white12 : Colors.black12),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Center(
+                              child: Text(
+                                "#$tag",
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                                  color: isSelected
+                                      ? Colors.white
+                                      : (isDark ? Colors.white70 : Colors.black87),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ),
             )
           : const SizedBox.shrink(),
@@ -864,76 +1022,73 @@ class _Desi49ExplorerScreenState extends State<Desi49ExplorerScreen> {
       final int crossAxisCount = screenWidth > 1100 ? 4 : (screenWidth > 680 ? 3 : 2);
       final double childAspectRatio = screenWidth < 400 ? 0.95 : 1.15;
 
-      return Padding(
-        padding: EdgeInsets.symmetric(horizontal: hPadding, vertical: 12),
-        child: GridView.builder(
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: 6,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: childAspectRatio,
+      return ShimmerScope(
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: hPadding, vertical: 12),
+          child: GridView.builder(
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: 6,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: crossAxisCount,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: childAspectRatio,
+            ),
+            itemBuilder: (context, index) => _buildSkeletonCard(isDark, isCompact: true),
           ),
-          itemBuilder: (context, index) => _buildSkeletonCard(isDark, isCompact: true),
         ),
       );
     }
 
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: hPadding, vertical: 12),
-      child: ListView.separated(
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: 4,
-        separatorBuilder: (context, index) => const SizedBox(height: 14),
-        itemBuilder: (context, index) => _buildSkeletonCard(isDark, isCompact: false),
+    return ShimmerScope(
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: hPadding, vertical: 12),
+        child: ListView.separated(
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: 4,
+          separatorBuilder: (context, index) => const SizedBox(height: 14),
+          itemBuilder: (context, index) => _buildSkeletonCard(isDark, isCompact: false),
+        ),
       ),
     );
   }
 
   Widget _buildSkeletonCard(bool isDark, {required bool isCompact}) {
-    final shimmerBase = isDark ? const Color(0xFF1E1E2C) : const Color(0xFFE4E4EB);
     return Container(
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF141422) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.05),
         ),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AspectRatio(
+          const AspectRatio(
             aspectRatio: 16 / 9,
-            child: Container(
-              decoration: BoxDecoration(
-                color: shimmerBase,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-              ),
+            child: ShimmerBox(
+              width: double.infinity,
+              height: double.infinity,
+              borderRadius: 0,
             ),
           ),
           Padding(
             padding: EdgeInsets.all(isCompact ? 8 : 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  height: 14,
+              children: const [
+                ShimmerBox(
+                  height: 13,
                   width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: shimmerBase,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
+                  borderRadius: 4,
                 ),
-                const SizedBox(height: 6),
-                Container(
-                  height: 12,
+                SizedBox(height: 6),
+                ShimmerBox(
+                  height: 11,
                   width: 120,
-                  decoration: BoxDecoration(
-                    color: shimmerBase,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
+                  borderRadius: 4,
                 ),
               ],
             ),

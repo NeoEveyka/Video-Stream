@@ -41,12 +41,14 @@ class _PluginsScreenState extends State<PluginsScreen>
 
   late TabController _tabController;
   final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _installedSearchController = TextEditingController();
 
   // Filter States
   String _installedStatusFilter = 'All'; // 'All', 'Active', 'Disabled'
   String _selectedInstalledCategory = 'All';
   String _selectedDiscoverCategory = 'All';
   String _searchQuery = '';
+  String _installedSearchQuery = '';
 
   @override
   void initState() {
@@ -58,6 +60,7 @@ class _PluginsScreenState extends State<PluginsScreen>
   void dispose() {
     _tabController.dispose();
     _searchController.dispose();
+    _installedSearchController.dispose();
     super.dispose();
   }
 
@@ -258,6 +261,8 @@ class _PluginsScreenState extends State<PluginsScreen>
     final urlController = TextEditingController();
     bool isAdult = false;
     String detectedDomain = '';
+    String? nameError;
+    String? urlError;
 
     showDialog(
       context: context,
@@ -311,10 +316,16 @@ class _PluginsScreenState extends State<PluginsScreen>
                   const SizedBox(height: 6),
                   TextField(
                     controller: nameController,
-                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                    style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
+                    onChanged: (_) {
+                      if (nameError != null) {
+                        setDialogState(() => nameError = null);
+                      }
+                    },
                     decoration: InputDecoration(
                       hintText: "e.g. VegaMovies, CineBloom, BollyFlix",
                       hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                      errorText: nameError,
                       prefixIcon: Icon(Icons.title_rounded, color: AppColors.primaryLight, size: 18),
                       filled: true,
                       fillColor: AppColors.surfaceLight,
@@ -336,9 +347,10 @@ class _PluginsScreenState extends State<PluginsScreen>
                   TextField(
                     controller: urlController,
                     keyboardType: TextInputType.url,
-                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                    style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
                     onChanged: (val) {
                       setDialogState(() {
+                        urlError = null;
                         var clean = val.trim();
                         if (clean.isNotEmpty && !clean.startsWith('http://') && !clean.startsWith('https://')) {
                           clean = 'https://$clean';
@@ -350,6 +362,7 @@ class _PluginsScreenState extends State<PluginsScreen>
                     decoration: InputDecoration(
                       hintText: "e.g. https://vegamovies.im or example.com",
                       hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                      errorText: urlError,
                       prefixIcon: Icon(Icons.link_rounded, color: AppColors.primaryLight, size: 18),
                       filled: true,
                       fillColor: AppColors.surfaceLight,
@@ -440,24 +453,11 @@ class _PluginsScreenState extends State<PluginsScreen>
                 onPressed: () async {
                   final name = nameController.text.trim();
                   final rawUrl = urlController.text.trim();
-                  if (name.isEmpty) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text("Please enter website name"),
-                        backgroundColor: Color(0xFFEF4444),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                    return;
-                  }
-                  if (rawUrl.isEmpty) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text("Please enter website URL"),
-                        backgroundColor: Color(0xFFEF4444),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
+                  if (name.isEmpty || rawUrl.isEmpty) {
+                    setDialogState(() {
+                      nameError = name.isEmpty ? "Please enter website name" : null;
+                      urlError = rawUrl.isEmpty ? "Please enter website URL" : null;
+                    });
                     return;
                   }
 
@@ -574,8 +574,8 @@ class _PluginsScreenState extends State<PluginsScreen>
             TextField(
               controller: controller,
               maxLines: 5,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: AppColors.textPrimary,
                 fontSize: 11,
                 fontFamily: 'monospace',
               ),
@@ -1224,14 +1224,24 @@ class _PluginsScreenState extends State<PluginsScreen>
     // Available categories
     final availableCats = _getAvailableCategories(hideAdult: hideAdult);
 
-    // Apply Category filter
+    // Apply Category & Search filters
     List<PluginModel> displayList = statusFiltered.where((p) {
       return _pluginMatchesCategory(p, _selectedInstalledCategory);
     }).toList();
 
+    if (_installedSearchQuery.trim().isNotEmpty) {
+      final q = _installedSearchQuery.trim().toLowerCase();
+      displayList = displayList.where((p) {
+        return p.name.toLowerCase().contains(q) ||
+            p.description.toLowerCase().contains(q) ||
+            p.author.toLowerCase().contains(q) ||
+            p.supportedDomains.any((d) => d.toLowerCase().contains(q));
+      }).toList();
+    }
+
     return Column(
       children: [
-        // ── Compact Single-Header Summary & Filter Bar (~65px) ────────────────
+        // ── Compact Single-Header Summary, Search & Filter Bar ────────────────
         Container(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
           decoration: BoxDecoration(
@@ -1313,7 +1323,44 @@ class _PluginsScreenState extends State<PluginsScreen>
               ),
               const SizedBox(height: 7),
 
-              // 2. Compact Unified Horizontal Filter Chips
+              // 2. Installed Search Bar
+              SizedBox(
+                height: 36,
+                child: TextField(
+                  controller: _installedSearchController,
+                  onChanged: (val) => setState(() => _installedSearchQuery = val),
+                  style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5),
+                  decoration: InputDecoration(
+                    hintText: "Search installed plugins...",
+                    hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 11.5),
+                    prefixIcon: Icon(Icons.search_rounded, color: AppColors.textMuted, size: 17),
+                    suffixIcon: _installedSearchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear_rounded, size: 16),
+                            color: AppColors.textMuted,
+                            onPressed: () {
+                              _installedSearchController.clear();
+                              setState(() => _installedSearchQuery = '');
+                            },
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: AppColors.surfaceLight,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: AppColors.glassBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: AppColors.glassBorder),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 7),
+
+              // 3. Compact Unified Horizontal Filter Chips
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -1383,13 +1430,15 @@ class _PluginsScreenState extends State<PluginsScreen>
               ? _buildCompactEmptyState(
                   title: "No plugins found in this filter",
                   onReset: () {
+                    _installedSearchController.clear();
                     setState(() {
+                      _installedSearchQuery = '';
                       _selectedInstalledCategory = 'All';
                       _installedStatusFilter = 'All';
                     });
                   },
                 )
-              : _selectedInstalledCategory == 'All'
+              : (_selectedInstalledCategory == 'All' && _installedSearchQuery.trim().isEmpty)
                   ? _buildStructuredGroupedInstalledList(
                       context, statusFiltered, prov, theme, hideAdult)
                   : Builder(
@@ -1404,7 +1453,7 @@ class _PluginsScreenState extends State<PluginsScreen>
                             itemCount: displayList.length,
                             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                               crossAxisCount: cols,
-                              mainAxisExtent: 145,
+                              mainAxisExtent: 168,
                               crossAxisSpacing: 10,
                               mainAxisSpacing: 10,
                             ),
@@ -1413,6 +1462,7 @@ class _PluginsScreenState extends State<PluginsScreen>
                               displayList[index],
                               prov,
                               theme,
+                              margin: EdgeInsets.zero,
                             ),
                           );
                         }
@@ -1497,7 +1547,7 @@ class _PluginsScreenState extends State<PluginsScreen>
             Text(
               _getCategoryPureTitle(cat),
               style: TextStyle(
-                color: isSelected ? Colors.white : AppColors.textSecondary,
+                color: isSelected ? AppColors.textPrimary : AppColors.textSecondary,
                 fontSize: 11,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
               ),
@@ -1641,7 +1691,7 @@ class _PluginsScreenState extends State<PluginsScreen>
                         itemCount: catPlugins.length,
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: cols,
-                          mainAxisExtent: 145,
+                          mainAxisExtent: 168,
                           crossAxisSpacing: 10,
                           mainAxisSpacing: 10,
                         ),
@@ -1650,6 +1700,7 @@ class _PluginsScreenState extends State<PluginsScreen>
                           catPlugins[i],
                           prov,
                           theme,
+                          margin: EdgeInsets.zero,
                         ),
                       );
                     }
@@ -1726,15 +1777,16 @@ class _PluginsScreenState extends State<PluginsScreen>
     BuildContext context,
     PluginModel plugin,
     PluginProvider prov,
-    ThemeProvider theme,
-  ) {
+    ThemeProvider theme, {
+    EdgeInsetsGeometry margin = const EdgeInsets.only(bottom: 10),
+  }) {
     final isEnabled = plugin.isEnabled;
     final catColor = _getCategoryColor(plugin.categoryGroup);
     final isCorePlugin = plugin.isHdhub || plugin.isFrameXTV;
 
     return RepaintBoundary(
       child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
+        margin: margin,
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         decoration: BoxDecoration(
           color: theme.cardBgColor,
@@ -1880,7 +1932,7 @@ class _PluginsScreenState extends State<PluginsScreen>
                         ? const Color(0xFFFF1744).withValues(alpha: 0.4)
                         : AppColors.primary.withValues(alpha: 0.5),
                     inactiveThumbColor: Colors.grey.shade400,
-                    inactiveTrackColor: Colors.grey.shade800,
+                    inactiveTrackColor: AppColors.surfaceLight,
                     onChanged: (val) {
                       HapticFeedback.selectionClick();
                       prov.togglePlugin(plugin.id, val);
@@ -2421,52 +2473,69 @@ class _PluginsScreenState extends State<PluginsScreen>
         Expanded(
           child: prov.isLoading
               ? const Center(child: CircularProgressIndicator())
-              : filtered.isEmpty
-                  ? _buildCompactEmptyState(
-                      title: "No plugins found",
-                      onReset: () {
-                        _searchController.clear();
-                        setState(() {
-                          _searchQuery = '';
-                          _selectedDiscoverCategory = 'All';
-                        });
-                      },
-                    )
-                  : (_selectedDiscoverCategory == 'All' && _searchQuery.isEmpty)
-                      ? _buildStructuredGroupedDiscoverList(context, available, prov, theme, hideAdult)
-                      : Builder(
-                          builder: (ctx) {
-                            final isDesktop = ResponsiveUtil.isDesktop(ctx);
-                            final isTablet = ResponsiveUtil.isTablet(ctx);
-                            final cols = isDesktop ? 3 : (isTablet ? 2 : 1);
-                            if (cols > 1) {
-                              return GridView.builder(
-                                padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-                                itemCount: filtered.length,
-                                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: cols,
-                                  mainAxisExtent: 145,
-                                  crossAxisSpacing: 10,
-                                  mainAxisSpacing: 10,
-                                ),
-                                itemBuilder: (context, index) {
-                                  final plugin = filtered[index];
-                                  final isInstalled = prov.installedPlugins.any((ip) => ip.id == plugin.id);
-                                  return _buildDiscoverPluginCard(context, plugin, isInstalled, prov, theme);
-                                },
-                              );
-                            }
-                            return ListView.builder(
-                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-                              itemCount: filtered.length,
-                              itemBuilder: (context, index) {
-                                final plugin = filtered[index];
-                                final isInstalled = prov.installedPlugins.any((ip) => ip.id == plugin.id);
-                                return _buildDiscoverPluginCard(context, plugin, isInstalled, prov, theme);
+              : RefreshIndicator(
+                  onRefresh: () => prov.refresh(),
+                  color: AppColors.primaryLight,
+                  child: filtered.isEmpty
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: [
+                            const SizedBox(height: 80),
+                            _buildCompactEmptyState(
+                              title: "No plugins found",
+                              onReset: () {
+                                _searchController.clear();
+                                setState(() {
+                                  _searchQuery = '';
+                                  _selectedDiscoverCategory = 'All';
+                                });
                               },
-                            );
-                          },
-                        ),
+                            ),
+                          ],
+                        )
+                      : (_selectedDiscoverCategory == 'All' && _searchQuery.isEmpty)
+                          ? _buildStructuredGroupedDiscoverList(context, available, prov, theme, hideAdult)
+                          : Builder(
+                              builder: (ctx) {
+                                final isDesktop = ResponsiveUtil.isDesktop(ctx);
+                                final isTablet = ResponsiveUtil.isTablet(ctx);
+                                final cols = isDesktop ? 3 : (isTablet ? 2 : 1);
+                                if (cols > 1) {
+                                  return GridView.builder(
+                                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                                    itemCount: filtered.length,
+                                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: cols,
+                                      mainAxisExtent: 168,
+                                      crossAxisSpacing: 10,
+                                      mainAxisSpacing: 10,
+                                    ),
+                                    itemBuilder: (context, index) {
+                                      final plugin = filtered[index];
+                                      final isInstalled = prov.installedPlugins.any((ip) => ip.id == plugin.id);
+                                      return _buildDiscoverPluginCard(
+                                        context,
+                                        plugin,
+                                        isInstalled,
+                                        prov,
+                                        theme,
+                                        margin: EdgeInsets.zero,
+                                      );
+                                    },
+                                  );
+                                }
+                                return ListView.builder(
+                                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                                  itemCount: filtered.length,
+                                  itemBuilder: (context, index) {
+                                    final plugin = filtered[index];
+                                    final isInstalled = prov.installedPlugins.any((ip) => ip.id == plugin.id);
+                                    return _buildDiscoverPluginCard(context, plugin, isInstalled, prov, theme);
+                                  },
+                                );
+                              },
+                            ),
+                ),
         ),
       ],
     );
@@ -2512,14 +2581,21 @@ class _PluginsScreenState extends State<PluginsScreen>
                         itemCount: catPlugins.length,
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: cols,
-                          mainAxisExtent: 145,
+                          mainAxisExtent: 168,
                           crossAxisSpacing: 10,
                           mainAxisSpacing: 10,
                         ),
                         itemBuilder: (context, i) {
                           final plugin = catPlugins[i];
                           final isInstalled = prov.installedPlugins.any((ip) => ip.id == plugin.id);
-                          return _buildDiscoverPluginCard(context, plugin, isInstalled, prov, theme);
+                          return _buildDiscoverPluginCard(
+                            context,
+                            plugin,
+                            isInstalled,
+                            prov,
+                            theme,
+                            margin: EdgeInsets.zero,
+                          );
                         },
                       );
                     }
@@ -2545,14 +2621,15 @@ class _PluginsScreenState extends State<PluginsScreen>
     PluginModel plugin,
     bool isInstalled,
     PluginProvider prov,
-    ThemeProvider theme,
-  ) {
+    ThemeProvider theme, {
+    EdgeInsetsGeometry margin = const EdgeInsets.only(bottom: 10),
+  }) {
     final catColor = _getCategoryColor(plugin.categoryGroup);
     final isCorePlugin = plugin.isHdhub || plugin.isFrameXTV;
 
     return RepaintBoundary(
       child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
+        margin: margin,
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         decoration: BoxDecoration(
           color: theme.cardBgColor,
@@ -2690,17 +2767,20 @@ class _PluginsScreenState extends State<PluginsScreen>
               children: [
                 // Left: Primary Action (Install OR Open)
                 if (isInstalled)
-                  Flexible(
-                    child: _buildPluginActionButton(
-                      context,
-                      prov.installedPlugins.firstWhere(
-                        (p) => p.id == plugin.id,
-                        orElse: () => plugin,
+                  () {
+                    final installedPlugin = prov.installedPlugins.firstWhere(
+                      (p) => p.id == plugin.id,
+                      orElse: () => plugin,
+                    );
+                    return Flexible(
+                      child: _buildPluginActionButton(
+                        context,
+                        installedPlugin,
+                        prov,
+                        installedPlugin.isEnabled,
                       ),
-                      prov,
-                      true,
-                    ),
-                  )
+                    );
+                  }()
                 else if (prov.isPluginInstalling(plugin.id))
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -3084,9 +3164,12 @@ class _PluginsScreenState extends State<PluginsScreen>
     final repos = prov.repositories;
     final urls = prov.repositoryUrls;
 
-    return ListView(
-      padding: const EdgeInsets.all(12),
-      children: [
+    return RefreshIndicator(
+      onRefresh: () => prov.refresh(),
+      color: AppColors.primaryLight,
+      child: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
         // Action banner: Add custom repo
         Container(
           padding: const EdgeInsets.all(12),
@@ -3258,6 +3341,7 @@ class _PluginsScreenState extends State<PluginsScreen>
           );
         }),
       ],
+      ),
     );
   }
 }

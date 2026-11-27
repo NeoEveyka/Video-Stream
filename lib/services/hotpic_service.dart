@@ -127,15 +127,10 @@ class HotPicService {
 
     try {
       final uri = Uri.parse(endpointUrl);
-      final response = await http
-          .get(uri, headers: requestHeaders)
-          .timeout(const Duration(seconds: 14));
-
-      if (response.statusCode == 200) {
-        return _parseAlbumListHtml(response.body);
-      } else {
-        debugPrint(
-            "HotPic fetchAlbums failed with code: ${response.statusCode} for $endpointUrl");
+      final pathWithQuery = uri.hasQuery ? '${uri.path}?${uri.query}' : uri.path;
+      final html = await _fetchHtmlWithFallback(pathWithQuery, preferredUrl: endpointUrl);
+      if (html != null) {
+        return _parseAlbumListHtml(html);
       }
     } catch (e) {
       debugPrint("HotPic fetchAlbums error: $e");
@@ -143,25 +138,251 @@ class HotPicService {
     return [];
   }
 
-  /// Searches HotPic albums by keyword
+  // Caches discovered "View More" & pagination URLs per search query
+  final Map<String, String> _cachedSearchViewMorePaths = {};
+  final Map<String, String> _cachedSearchPagePaths = {};
+
+  /// Searches HotPic albums by keyword with automatic "View More" + HTML pagination discovery
   Future<List<HotPicAlbumItem>> searchAlbums(String query, {int page = 1}) async {
-    final cleanQuery = query.trim().replaceAll(RegExp(r'\s+'), '+');
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return fetchAlbums(page: page);
+
+    final normKey = trimmed.toLowerCase();
+    final cleanQuery = trimmed
+        .split(RegExp(r'\s+'))
+        .where((s) => s.isNotEmpty)
+        .map(Uri.encodeComponent)
+        .join('+');
     if (cleanQuery.isEmpty) return fetchAlbums(page: page);
 
-    final endpointUrl = '$activeBaseUrl/search/$cleanQuery/$page';
     try {
-      final uri = Uri.parse(endpointUrl);
-      final response = await http
-          .get(uri, headers: requestHeaders)
-          .timeout(const Duration(seconds: 14));
+      if (page <= 1) {
+        _cachedSearchViewMorePaths.remove(normKey);
+        _cachedSearchPagePaths.removeWhere((k, _) => k.startsWith('$normKey:'));
 
-      if (response.statusCode == 200) {
-        return _parseAlbumListHtml(response.body);
+        final initialPath = '/search/$cleanQuery';
+        String? html = await _fetchHtmlWithFallback(
+          initialPath,
+          preferredUrl: '$activeBaseUrl$initialPath',
+        );
+        if (html == null || html.isEmpty) {
+          final fallbackPath = '/search/$cleanQuery/1';
+          html = await _fetchHtmlWithFallback(
+            fallbackPath,
+            preferredUrl: '$activeBaseUrl$fallbackPath',
+          );
+        }
+        if (html == null || html.isEmpty) return [];
+
+        final List<HotPicAlbumItem> combined = [];
+        final Set<String> seenIds = {};
+        void addAllUnique(List<HotPicAlbumItem> items) {
+          for (final it in items) {
+            if (!seenIds.contains(it.id)) {
+              seenIds.add(it.id);
+              combined.add(it);
+            }
+          }
+        }
+
+        addAllUnique(_parseAlbumListHtml(html));
+
+        // Discover "View More" link on search results page and follow it for full paginated results
+        final viewMorePath = _extractViewMoreSearchPath(html);
+        if (viewMorePath != null && viewMorePath.isNotEmpty) {
+          _cachedSearchViewMorePaths[normKey] = viewMorePath;
+          final vmHtml = await _fetchHtmlWithFallback(
+            viewMorePath,
+            preferredUrl: '$activeBaseUrl$viewMorePath',
+          );
+          if (vmHtml != null && vmHtml.isNotEmpty) {
+            addAllUnique(_parseAlbumListHtml(vmHtml));
+            final nextFromVm = _extractNextPagePath(vmHtml, 2);
+            if (nextFromVm != null && nextFromVm.isNotEmpty) {
+              _cachedSearchPagePaths['$normKey:2'] = nextFromVm;
+            }
+          }
+        }
+
+        if (!_cachedSearchPagePaths.containsKey('$normKey:2')) {
+          final nextFromInitial = _extractNextPagePath(html, 2);
+          if (nextFromInitial != null && nextFromInitial.isNotEmpty) {
+            _cachedSearchPagePaths['$normKey:2'] = nextFromInitial;
+          }
+        }
+
+        return combined;
+      } else {
+        String? targetPath = _cachedSearchPagePaths['$normKey:$page'];
+        if (targetPath == null || targetPath.isEmpty) {
+          final vmBase = _cachedSearchViewMorePaths[normKey];
+          if (vmBase != null && vmBase.isNotEmpty) {
+            targetPath = _buildPaginatedPath(vmBase, page);
+          } else {
+            targetPath = '/search/$cleanQuery/$page';
+          }
+        }
+
+        final html = await _fetchHtmlWithFallback(
+          targetPath,
+          preferredUrl: '$activeBaseUrl$targetPath',
+        );
+        if (html == null || html.isEmpty) return [];
+
+        final nextPath = _extractNextPagePath(html, page + 1);
+        if (nextPath != null && nextPath.isNotEmpty) {
+          _cachedSearchPagePaths['$normKey:${page + 1}'] = nextPath;
+        }
+
+        return _parseAlbumListHtml(html);
       }
     } catch (e) {
       debugPrint("HotPic searchAlbums error: $e");
     }
     return [];
+  }
+
+  /// Extracts the "View More" href from HotPic's initial search preview page
+  String? _extractViewMoreSearchPath(String html) {
+    final anchorRegex = RegExp(
+      r"""<a\s+[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>""",
+      caseSensitive: false,
+    );
+    for (final m in anchorRegex.allMatches(html)) {
+      final rawHref = (m.group(1) ?? '').trim();
+      final innerText = _sanitizeHtml(m.group(2) ?? '').toLowerCase();
+      if (rawHref.isEmpty || rawHref == '#' || rawHref.startsWith('javascript:')) {
+        continue;
+      }
+      final isViewMoreText = innerText.contains('view more') ||
+          innerText.contains('see more') ||
+          innerText.contains('more albums') ||
+          innerText.contains('view all');
+      final isSearchSubPath = rawHref.contains('/search/albums') ||
+          rawHref.contains('/search-albums') ||
+          rawHref.contains('/search/photos') ||
+          (isViewMoreText &&
+              (rawHref.contains('/search') ||
+                  rawHref.contains('/t/') ||
+                  rawHref.contains('/albums') ||
+                  rawHref.contains('page=')));
+      if (isViewMoreText || isSearchSubPath) {
+        return _toRelativePath(rawHref);
+      }
+    }
+    return null;
+  }
+
+  /// Extracts the exact href for [nextPage] from HTML pagination links
+  String? _extractNextPagePath(String html, int nextPage) {
+    final anchorRegex = RegExp(
+      r"""<a\s+([^>]*?)href=["']([^"']+)["']([^>]*)>([\s\S]*?)<\/a>""",
+      caseSensitive: false,
+    );
+    String? fallbackNextHref;
+    for (final m in anchorRegex.allMatches(html)) {
+      final attrs = '${m.group(1) ?? ''} ${m.group(3) ?? ''}'.toLowerCase();
+      final rawHref = (m.group(2) ?? '').trim();
+      final text = _sanitizeHtml(m.group(4) ?? '').trim().toLowerCase();
+      if (rawHref.isEmpty || rawHref == '#' || rawHref.startsWith('javascript:')) {
+        continue;
+      }
+      if (text == '$nextPage') {
+        return _toRelativePath(rawHref);
+      }
+      final isPaginationHref = rawHref.contains('/$nextPage') ||
+          rawHref.contains('page=$nextPage');
+      if (isPaginationHref &&
+          (attrs.contains('page') ||
+              attrs.contains('next') ||
+              text.contains('next') ||
+              text == '›' ||
+              text == '»')) {
+        return _toRelativePath(rawHref);
+      }
+      if (fallbackNextHref == null &&
+          (attrs.contains('rel="next"') ||
+              attrs.contains("rel='next'") ||
+              text == 'next' ||
+              text == 'next ›' ||
+              text == '›' ||
+              text == '»')) {
+        fallbackNextHref = _toRelativePath(rawHref);
+      }
+    }
+    return fallbackNextHref;
+  }
+
+  String _toRelativePath(String href) {
+    if (href.startsWith('http://') || href.startsWith('https://')) {
+      final uri = Uri.tryParse(href);
+      if (uri != null) {
+        return uri.hasQuery ? '${uri.path}?${uri.query}' : uri.path;
+      }
+    }
+    return href.startsWith('/') ? href : '/$href';
+  }
+
+  String _buildPaginatedPath(String basePath, int page) {
+    final uri = Uri.tryParse(basePath);
+    if (uri != null && uri.queryParameters.containsKey('page')) {
+      final qp = Map<String, String>.from(uri.queryParameters);
+      qp['page'] = '$page';
+      return uri.replace(queryParameters: qp).toString();
+    }
+    final clean = basePath.endsWith('/')
+        ? basePath.substring(0, basePath.length - 1)
+        : basePath;
+    if (RegExp(r'/\d+$').hasMatch(clean)) {
+      return clean.replaceFirst(RegExp(r'/\d+$'), '/$page');
+    }
+    return '$clean/$page';
+  }
+
+  /// Fetches HTML from activeBaseUrl first, falling back to known mirrors if needed
+  Future<String?> _fetchHtmlWithFallback(
+    String path, {
+    String? preferredUrl,
+  }) async {
+    final Set<String> candidates = {};
+    if (preferredUrl != null && preferredUrl.isNotEmpty) {
+      candidates.add(preferredUrl);
+    } else {
+      candidates.add('$activeBaseUrl$path');
+    }
+
+    for (final host in DomainResolverService.knownHotPicWebHosts) {
+      if (host.toLowerCase() == 'hotpic.cc') continue;
+      final candidate = 'https://$host$path';
+      if (!candidates.contains(candidate)) {
+        candidates.add(candidate);
+      }
+    }
+
+    for (final candidateUrl in candidates) {
+      try {
+        final response = await http
+            .get(Uri.parse(candidateUrl), headers: requestHeaders)
+            .timeout(const Duration(seconds: 14));
+
+        if (response.statusCode == 200 && response.body.isNotEmpty) {
+          final candUri = Uri.tryParse(candidateUrl);
+          if (candUri != null && !activeBaseUrl.contains(candUri.host)) {
+            DomainResolverService.saveDiscoveredDomain(
+              DomainResolverService.activeCdnDomain,
+              webDomain: 'https://${candUri.host}',
+            );
+          }
+          return response.body;
+        }
+        debugPrint(
+          "HotPic request returned code ${response.statusCode} for $candidateUrl",
+        );
+      } catch (e) {
+        debugPrint("HotPic candidate failed: $candidateUrl ($e)");
+      }
+    }
+    return null;
   }
 
   /// Fetches all videos uploaded by a specific user/creator
@@ -1278,31 +1499,63 @@ class HotPicService {
       final linkProv = context.read<LinkProvider>();
       final user = authProv.userModel;
 
-      final cleanAlbumTitle = StringUtils.cleanMediaTitle(detail.album.title);
+      final rawTitle = detail.album.title.trim().isNotEmpty
+          ? detail.album.title
+          : 'HotPic Album';
+      final cleanAlbumTitle = StringUtils.cleanMediaTitle(rawTitle);
+
+      // Resolve a crisp non-mp4 cover URL
+      String resolvedCover = detail.album.coverUrl.trim();
+      if (resolvedCover.isEmpty || resolvedCover.toLowerCase().endsWith('.mp4')) {
+        for (final it in detail.items) {
+          final t = it.thumbnailUrl.trim();
+          if (t.isNotEmpty && !t.toLowerCase().endsWith('.mp4')) {
+            resolvedCover = t;
+            break;
+          }
+        }
+      }
+      if (resolvedCover.startsWith('/')) {
+        resolvedCover = 'https://videos.kiwi99.space$resolvedCover';
+      }
+
       AlbumModel destinationAlbum;
 
       if (targetAlbum != null) {
         destinationAlbum = targetAlbum;
       } else {
-        // Create new strictly PRIVATE album
-        final created = await albumProv.createAlbum(
-          title: cleanAlbumTitle,
-          description: "Private HotPic Collection • ${detail.items.length} items",
-          userId: user.uid,
-          userName: user.displayName.isNotEmpty ? user.displayName : 'Me',
-          userAvatar: user.photoUrl,
-          isPublic: false,
-          coverUrl: detail.album.coverUrl,
-        );
-        destinationAlbum = created;
+        // Reuse existing private album with the same title if already saved
+        final existing = albumProv.userAlbums.where((a) =>
+            !a.isPublic &&
+            a.title.trim().toLowerCase() == cleanAlbumTitle.toLowerCase()).firstOrNull;
+        if (existing != null) {
+          destinationAlbum = existing;
+        } else {
+          final created = await albumProv.createAlbum(
+            title: cleanAlbumTitle,
+            description: "Private HotPic Collection • ${detail.items.length} items",
+            userId: user.uid,
+            userName: user.displayName.isNotEmpty ? user.displayName : 'Me',
+            userAvatar: user.photoUrl,
+            isPublic: false,
+            coverUrl: resolvedCover,
+          );
+          destinationAlbum = created;
+        }
       }
 
-      // Convert items into LinkModel entries
+      // Convert items into LinkModel entries (skipping duplicates already in album/library)
       int addedCount = 0;
       int videoIndex = 0;
       int photoIndex = 0;
 
       for (final item in detail.items) {
+        final itemUrl = item.contentUrl.isNotEmpty ? item.contentUrl : detail.album.url;
+        final alreadyInAlbum = linkProv.allRawLinks.any(
+          (l) => l.albumId == destinationAlbum.id && l.originalUrl == itemUrl,
+        );
+        if (alreadyInAlbum) continue;
+
         String itemTitle;
         if (item.title.trim().isNotEmpty) {
           itemTitle = StringUtils.cleanMediaTitle(item.title);
@@ -1319,13 +1572,13 @@ class HotPicService {
         }
 
         final newLink = LinkModel(
-          id: 'hp_${detail.album.id}_${item.id}_${DateTime.now().millisecondsSinceEpoch}',
+          id: 'hp_${detail.album.id}_${item.id}_${DateTime.now().millisecondsSinceEpoch}_$addedCount',
           userId: user.uid,
           userName: detail.album.uploader.isNotEmpty ? detail.album.uploader : 'HotPic',
           title: itemTitle,
-          originalUrl: item.contentUrl.isNotEmpty ? item.contentUrl : detail.album.url,
+          originalUrl: itemUrl,
           extractedMp4Url: item.isVideo ? item.contentUrl : null,
-          thumbnailUrl: item.thumbnailUrl.isNotEmpty ? item.thumbnailUrl : detail.album.coverUrl,
+          thumbnailUrl: item.thumbnailUrl.isNotEmpty ? item.thumbnailUrl : resolvedCover,
           category: 'HotPic / $cleanAlbumTitle',
           albumId: destinationAlbum.id,
           albumName: destinationAlbum.title,
@@ -1341,8 +1594,10 @@ class HotPicService {
       if (context.mounted) {
         InAppNotification.show(
           context,
-          title: "Saved to Private Albums 🔒",
-          message: "Added $addedCount items to private album '$cleanAlbumTitle'",
+          title: "Album Saved 🔒",
+          message: addedCount > 0
+              ? "Saved '$cleanAlbumTitle' ($addedCount items) to Private Albums"
+              : "'$cleanAlbumTitle' is already up to date in Private Albums",
           type: NotificationType.success,
         );
       }
@@ -1361,42 +1616,156 @@ class HotPicService {
     }
   }
 
-  /// Fetches recommended HotPic videos & albums formatted as LinkModel for YouTube recommendation feed
-  Future<List<LinkModel>> fetchRecommendedVideos({int limit = 20, String category = 'Trending'}) async {
+  /// Directly saves a HotPic album (or standalone video post) as a Private Album in 1 tap
+  Future<bool> saveAlbumDirectly(
+    BuildContext context,
+    HotPicAlbumItem album,
+  ) async {
     try {
-      final albums = await fetchAlbums(page: 1, category: category);
-      final List<LinkModel> items = [];
-      for (final a in albums) {
-        String thumb = a.coverUrl.trim();
-        if (thumb.startsWith('/')) {
-          thumb = 'https://videos.kiwi99.space$thumb';
+      if (album.url.contains('/album/')) {
+        final detail = await fetchAlbumDetail(album.url);
+        if (detail != null && context.mounted) {
+          return await importAlbumIntoApp(context, detail);
         }
-        if (thumb.endsWith('.mp4')) {
-          final uploaderMatch = RegExp(r'/videos/([^/]+)/').firstMatch(thumb);
-          final uploader = uploaderMatch?.group(1) ?? a.uploader;
-          final lastSlash = thumb.lastIndexOf('/');
-          final fileName = lastSlash != -1 ? thumb.substring(lastSlash + 1) : thumb;
-          final jid = fileName.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '');
-          if (uploader.isNotEmpty && jid.isNotEmpty) {
-            thumb = 'https://videos.kiwi99.space/videos/$uploader/thumb/$jid.webp';
+      }
+      if (!context.mounted) return false;
+      final fallbackItem = HotPicMediaItem(
+        id: album.id,
+        title: album.title,
+        contentUrl: album.videoUrl.isNotEmpty ? album.videoUrl : album.url,
+        thumbnailUrl: album.coverUrl,
+        isVideo: album.hasVideo || album.videoUrl.isNotEmpty,
+      );
+      final detail = HotPicAlbumDetail(
+        album: album,
+        items: [fallbackItem],
+      );
+      return await importAlbumIntoApp(context, detail);
+    } catch (e) {
+      debugPrint("saveAlbumDirectly error: $e");
+      return false;
+    }
+  }
+
+  final Map<String, ({DateTime fetchedAt, List<LinkModel> items})> _recCache = {};
+
+  /// Fetches recommended playable HotPic videos formatted as LinkModel for YouTube recommendation feed.
+  /// Uses in-memory cache + parallel fetches (/videos/ feed + optional creator videos) for instant results.
+  Future<List<LinkModel>> fetchRecommendedVideos({
+    int limit = 24,
+    String category = 'Videos',
+    String? uploader,
+    String? title,
+    String? excludeId,
+    String? excludeUrl,
+  }) async {
+    try {
+      final cleanUploader = (uploader ?? '').trim();
+      final hasRealUploader = cleanUploader.isNotEmpty &&
+          cleanUploader.toLowerCase() != 'hotpic' &&
+          cleanUploader.toLowerCase() != 'hotpic studio' &&
+          cleanUploader.toLowerCase() != 'hotpic_system';
+
+      final cacheKey = '${hasRealUploader ? cleanUploader.toLowerCase() : 'global'}_${category.toLowerCase()}';
+      final cached = _recCache[cacheKey];
+      List<LinkModel> pool;
+
+      if (cached != null &&
+          DateTime.now().difference(cached.fetchedAt) < const Duration(minutes: 5) &&
+          cached.items.isNotEmpty) {
+        pool = cached.items;
+      } else {
+        final futures = <Future<List<HotPicAlbumItem>>>[
+          fetchAlbums(page: 1, category: 'Videos'),
+          fetchAlbums(page: 2, category: 'Videos'),
+          if (hasRealUploader) fetchUserVideos(cleanUploader, page: 1),
+        ];
+
+        final results = await Future.wait(futures);
+        final combined = <HotPicAlbumItem>[];
+        if (hasRealUploader && results.length > 2) {
+          combined.addAll(results[2]);
+        }
+        combined.addAll(results[0]);
+        combined.addAll(results[1]);
+
+        final seenKeys = <String>{};
+        final List<LinkModel> items = [];
+
+        for (final a in combined) {
+          if (a.isLocked) continue;
+          final playableUrl = a.videoUrl.trim();
+          if (playableUrl.isEmpty) continue;
+
+          final itemId = 'hotpic_${a.id}';
+          if (seenKeys.contains(itemId) || seenKeys.contains(playableUrl)) {
+            continue;
           }
+          seenKeys.add(itemId);
+          seenKeys.add(playableUrl);
+
+          String thumb = a.coverUrl.trim();
+          if (thumb.startsWith('/')) {
+            thumb = 'https://videos.kiwi99.space$thumb';
+          }
+          if (thumb.isEmpty || thumb.endsWith('.mp4')) {
+            final uploaderMatch = RegExp(r'/videos/([^/]+)/').firstMatch(
+              thumb.isNotEmpty ? thumb : playableUrl,
+            );
+            final up = uploaderMatch?.group(1) ?? a.uploader;
+            final srcForId = thumb.endsWith('.mp4') ? thumb : playableUrl;
+            final lastSlash = srcForId.lastIndexOf('/');
+            final fileName = lastSlash != -1 ? srcForId.substring(lastSlash + 1) : srcForId;
+            final jid = fileName.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '');
+            if (up.isNotEmpty && jid.isNotEmpty) {
+              thumb = 'https://videos.kiwi99.space/videos/$up/thumb/$jid.webp';
+            }
+          }
+
+          String resolvedTitle = _sanitizeHtml(a.title).trim();
+          if (resolvedTitle.isEmpty ||
+              RegExp(r'^Video\s+[a-zA-Z0-9_-]+$', caseSensitive: false).hasMatch(resolvedTitle)) {
+            resolvedTitle = a.uploader.isNotEmpty
+                ? '${a.uploader} • Video'
+                : 'HotPic Video';
+          }
+
+          final resolvedUploader = a.uploader.isNotEmpty ? a.uploader : 'HotPic Studio';
+
+          items.add(LinkModel(
+            id: itemId,
+            userId: 'hotpic_system',
+            userName: resolvedUploader,
+            title: resolvedTitle,
+            originalUrl: playableUrl,
+            extractedMp4Url: playableUrl,
+            thumbnailUrl: thumb,
+            category: 'HotPic / $resolvedUploader',
+            createdAt: DateTime.now(),
+            isImage: false,
+          ));
         }
 
-        items.add(LinkModel(
-          id: 'hotpic_${a.id}',
-          userId: 'hotpic_system',
-          userName: a.uploader.isNotEmpty ? a.uploader : 'HotPic Studio',
-          title: a.title.isNotEmpty ? a.title : 'HotPic Video',
-          originalUrl: a.videoUrl.isNotEmpty ? a.videoUrl : a.url,
-          extractedMp4Url: a.videoUrl.isNotEmpty ? a.videoUrl : null,
-          thumbnailUrl: thumb,
-          category: 'HotPic / ${a.uploader.isNotEmpty ? a.uploader : category}',
-          createdAt: DateTime.now(),
-          isImage: false,
-        ));
-        if (items.length >= limit) break;
+        if (items.isNotEmpty) {
+          _recCache[cacheKey] = (fetchedAt: DateTime.now(), items: items);
+        }
+        pool = items;
       }
-      return items;
+
+      return pool
+          .where((item) {
+            if (excludeId != null && excludeId.isNotEmpty && item.id == excludeId) {
+              return false;
+            }
+            if (excludeUrl != null &&
+                excludeUrl.isNotEmpty &&
+                (item.originalUrl == excludeUrl || item.extractedMp4Url == excludeUrl)) {
+              return false;
+            }
+            return true;
+          })
+          .take(limit)
+          .toList();
     } catch (e) {
       debugPrint("HotPic fetchRecommendedVideos error: $e");
       return [];

@@ -31,18 +31,17 @@ class StreamPreloaderService {
           });
         }
 
-        // Request initial 15 MB chunk range to fill OS socket buffer & TCP window
-        request.headers.set('Range', 'bytes=0-15728640');
+        // Request tiny 256 KB header chunk to warm DNS/TLS & initial moov/probe
+        request.headers.set('Range', 'bytes=0-262144');
         final response = await request.close();
 
         if (response.statusCode == 200 || response.statusCode == 206) {
           int loadedBytes = 0;
           await for (final chunk in response) {
             loadedBytes += chunk.length;
-            // Preload 15 MB ahead into background TCP buffer
-            if (loadedBytes >= 15 * 1024 * 1024) break;
+            if (loadedBytes >= 256 * 1024) break;
           }
-          debugPrint("⚡ StreamPreloader: Successfully preloaded $loadedBytes bytes for $url");
+          debugPrint("⚡ StreamPreloader: Warmed $loadedBytes bytes for $url");
         }
       } catch (e) {
         debugPrint("StreamPreloader background fetch notice: $e");

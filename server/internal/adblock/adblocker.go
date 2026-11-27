@@ -83,14 +83,16 @@ func IsAdURL(rawURL string) bool {
 	return false
 }
 
+var (
+	cueOutRe        = regexp.MustCompile(`^#EXT-X-CUE-(?:OUT|IN)`)
+	discontinuityRe = regexp.MustCompile(`^#EXT-X-DISCONTINUITY`)
+)
+
 // FilterM3U8 sanitizes HLS manifests by stripping ad tags and ad segments
 func FilterM3U8(content string) string {
 	lines := strings.Split(content, "\n")
 	var cleaned []string
 	skipNextSegment := false
-
-	cueOutRe := regexp.MustCompile(`^#EXT-X-CUE-(?:OUT|IN)`)
-	discontinuityRe := regexp.MustCompile(`^#EXT-X-DISCONTINUITY`)
 
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)

@@ -56,11 +56,11 @@ class HomeInstalledPluginsSection extends StatelessWidget {
               // ── 1. Structured Section Header ──────────────────────────────
               _buildSectionHeader(context, theme, activeCount),
 
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
 
               // ── 2. Horizontal Plugins & Extensions Carousel ───────────────
               SizedBox(
-                height: 215,
+                height: MediaQuery.of(context).size.width < 600 ? 192 : 215,
                 child: ListView.separated(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   scrollDirection: Axis.horizontal,

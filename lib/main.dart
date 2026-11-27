@@ -619,10 +619,12 @@ class _AppLockLifecycleWrapperState extends State<AppLockLifecycleWrapper> with 
       // 1. Timed or Instant App Lock on pause/minimize
       lockProvider.onAppPaused();
 
-      // 2. Stop hidden audio if mini player is not visible
+      // 2. Manage mini-player background play or pause hidden audio
       try {
         final miniPlayer = context.read<InAppMiniPlayerProvider>();
-        if (!miniPlayer.isVisible) {
+        if (miniPlayer.isVisible) {
+          miniPlayer.onAppPaused();
+        } else {
           miniPlayer.forcePauseIfInvisible();
         }
       } catch (_) {}
@@ -650,6 +652,10 @@ class _AppLockLifecycleWrapperState extends State<AppLockLifecycleWrapper> with 
 
       // Check background elapsed time against configured lock delay
       lockProvider.onAppResumed();
+
+      try {
+        context.read<InAppMiniPlayerProvider>().onAppResumed();
+      } catch (_) {}
 
       // Dismiss system incoming call notification upon returning to foreground
       // because the interactive in-app overlay takes over.

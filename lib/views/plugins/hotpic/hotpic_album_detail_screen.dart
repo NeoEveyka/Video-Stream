@@ -12,6 +12,7 @@ import '../../../services/deep_link_service.dart';
 import '../../../widgets/fast_network_image.dart';
 import '../../../widgets/in_app_notification.dart';
 import '../../player/video_player_screen.dart';
+import 'hotpic_explorer_screen.dart';
 import 'widgets/hotpic_media_viewer.dart';
 
 /// Systematic, responsive album detail screen showing all images & videos
@@ -499,27 +500,39 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
                           separatorBuilder: (context, index) => const SizedBox(width: 6),
                           itemBuilder: (context, idx) {
                             final tag = _detail!.tags[idx];
-                            return Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? AppColors.surfaceLight.withValues(alpha: 0.5)
-                                    : AppColors.surfaceLight,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
+                            return GestureDetector(
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => HotPicExplorerScreen(
+                                      initialSearchQuery: tag,
+                                    ),
+                                  ),
+                                );
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
                                   color: isDark
-                                      ? AppColors.glassBorder.withValues(alpha: 0.4)
-                                      : AppColors.glassBorder.withValues(alpha: 0.8),
-                                  width: 0.8,
+                                      ? AppColors.surfaceLight.withValues(alpha: 0.5)
+                                      : AppColors.surfaceLight,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: isDark
+                                        ? AppColors.glassBorder.withValues(alpha: 0.4)
+                                        : AppColors.glassBorder.withValues(alpha: 0.8),
+                                    width: 0.8,
+                                  ),
                                 ),
-                              ),
-                              child: Center(
-                                child: Text(
-                                  "#$tag",
-                                  style: TextStyle(
-                                    color: isDark ? AppColors.textSecondary : AppColors.textPrimary,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
+                                child: Center(
+                                  child: Text(
+                                    "#$tag",
+                                    style: TextStyle(
+                                      color: isDark ? AppColors.textSecondary : AppColors.textPrimary,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                               ),

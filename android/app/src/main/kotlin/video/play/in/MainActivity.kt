@@ -226,6 +226,19 @@ class MainActivity : FlutterFragmentActivity() {
                 return@setMethodCallHandler
             }
             when (call.method) {
+                "getAppVersion" -> {
+                    try {
+                        val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+                        } else {
+                            @Suppress("DEPRECATION")
+                            packageManager.getPackageInfo(packageName, 0)
+                        }
+                        result.success(pInfo.versionName ?: "")
+                    } catch (_: Exception) {
+                        result.success("")
+                    }
+                }
                 "playSoundEffect" -> {
                     val asset = call.argument<String>("asset") ?: ""
                     val volume = (call.argument<Double>("volume") ?: 0.65).toFloat()

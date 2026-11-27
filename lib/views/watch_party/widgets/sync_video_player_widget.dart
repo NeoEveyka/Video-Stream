@@ -206,45 +206,46 @@ class _SyncVideoPlayerWidgetState extends State<SyncVideoPlayerWidget> {
             if (isYouTube && ytController != null)
               YoutubePlayer(controller: ytController)
             else if (videoController != null && videoController.value.isInitialized)
-              Center(
-                child: InteractiveViewer(
-                  transformationController: _transformationController,
-                  minScale: 1.0,
-                  maxScale: 4.0,
-                  panEnabled: _zoomScale > 1.05 || _videoFit == BoxFit.cover,
-                  scaleEnabled: true,
-                  onInteractionEnd: (details) {
-                    final currentScale = _transformationController.value.getMaxScaleOnAxis();
-                    setState(() {
-                      _zoomScale = currentScale;
-                    });
-                    if (currentScale > 1.05) {
-                      _showToast("Zoom: ${currentScale.toStringAsFixed(1)}x", Icons.zoom_in_rounded);
-                    }
-                  },
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final double aspectRatio = videoController.value.aspectRatio > 0
-                          ? videoController.value.aspectRatio
-                          : 16 / 9;
-                      final double width = constraints.maxWidth > 0 ? constraints.maxWidth : 1280.0;
-                      final double height = constraints.maxHeight > 0 ? constraints.maxHeight : (width / aspectRatio);
+              GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _toggleControls,
+                child: Center(
+                  child: InteractiveViewer(
+                    transformationController: _transformationController,
+                    minScale: 1.0,
+                    maxScale: 4.0,
+                    panEnabled: _zoomScale > 1.05 || _videoFit == BoxFit.cover,
+                    scaleEnabled: true,
+                    onInteractionEnd: (details) {
+                      final currentScale = _transformationController.value.getMaxScaleOnAxis();
+                      setState(() {
+                        _zoomScale = currentScale;
+                      });
+                      if (currentScale > 1.05) {
+                        _showToast("Zoom: ${currentScale.toStringAsFixed(1)}x", Icons.zoom_in_rounded);
+                      }
+                    },
+                    child: Builder(
+                      builder: (context) {
+                        final double aspectRatio = videoController.value.aspectRatio > 0
+                            ? videoController.value.aspectRatio
+                            : 16 / 9;
+                        const double renderW = 1920.0;
+                        final double renderH = renderW / aspectRatio;
 
-                      return SizedBox.expand(
-                        child: FittedBox(
-                          fit: _videoFit,
-                          clipBehavior: Clip.hardEdge,
-                          child: SizedBox(
-                            width: width,
-                            height: height,
-                            child: AspectRatio(
-                              aspectRatio: aspectRatio,
+                        return SizedBox.expand(
+                          child: FittedBox(
+                            fit: _videoFit,
+                            clipBehavior: Clip.hardEdge,
+                            child: SizedBox(
+                              width: renderW,
+                              height: renderH,
                               child: VideoPlayer(videoController),
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
               )
@@ -255,9 +256,11 @@ class _SyncVideoPlayerWidgetState extends State<SyncVideoPlayerWidget> {
 
           // 2. Danmaku Live Flying Bullet Comments Layer
           Positioned.fill(
-            child: DanmakuCommentsWidget(
-              messages: provider.messages,
-              isEnabled: provider.isDanmakuEnabled,
+            child: IgnorePointer(
+              child: DanmakuCommentsWidget(
+                messages: provider.messages,
+                isEnabled: provider.isDanmakuEnabled,
+              ),
             ),
           ),
 
@@ -270,11 +273,11 @@ class _SyncVideoPlayerWidgetState extends State<SyncVideoPlayerWidget> {
             ),
           ),
 
-          // 4. Tap detector to toggle overlay controls (ONLY when playing & initialized)
-          if (isInitialized && !hasError)
+          // 4. Tap detector for YouTube player (VideoPlayer uses GestureDetector around InteractiveViewer)
+          if (isInitialized && !hasError && isYouTube)
             Positioned.fill(
               child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
+                behavior: HitTestBehavior.translucent,
                 onTap: _toggleControls,
               ),
             ),

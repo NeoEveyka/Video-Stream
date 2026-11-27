@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
@@ -100,13 +101,30 @@ class AppUpdateService {
     await prefs.setBool(_autoCheckEnabledKey, enabled);
   }
 
+  static const MethodChannel _platformChannel =
+      MethodChannel('video.play.in.link_saver/media_scanner');
+
+  Future<String> _resolveInstalledVersion() async {
+    if (!kIsWeb && Platform.isAndroid) {
+      try {
+        final v = await _platformChannel
+            .invokeMethod<String>('getAppVersion')
+            .timeout(const Duration(seconds: 2));
+        if (v != null && v.trim().isNotEmpty) {
+          return v.trim();
+        }
+      } catch (_) {}
+    }
+    return AppConstants.appVersion;
+  }
+
   /// Check remote version requirement from Cloudflare DB + GitHub Releases API
   Future<AppUpdateModel?> checkForUpdate({bool force = false}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(_lastCheckTimeKey, DateTime.now().millisecondsSinceEpoch);
 
-      final String currentVersion = AppConstants.appVersion;
+      final String currentVersion = await _resolveInstalledVersion();
 
       // 1. Fetch Remote Admin Settings from Cloudflare D1
       Map<String, String> remoteSettings = {};

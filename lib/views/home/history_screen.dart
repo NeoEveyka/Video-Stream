@@ -995,8 +995,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Widget _buildSelectionBottomBar(List<WatchEntry> filteredEntries) {
+    final allSelected = filteredEntries.isNotEmpty &&
+        filteredEntries.every((e) => _selectedEntryKeys.contains(_getEntryKey(e)));
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: AppColors.surface,
         border: Border(top: BorderSide(color: AppColors.glassBorder, width: 0.8)),
@@ -1005,23 +1008,46 @@ class _HistoryScreenState extends State<HistoryScreen> {
       child: SafeArea(
         child: Row(
           children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: () {
-                  setState(() {
-                    _isSelectionMode = false;
-                    _selectedEntryKeys.clear();
-                  });
-                },
-                style: OutlinedButton.styleFrom(
-                  side: BorderSide(color: AppColors.glassBorder),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                ),
-                child: Text("Cancel", style: TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.w600)),
+            OutlinedButton(
+              onPressed: () {
+                setState(() {
+                  _isSelectionMode = false;
+                  _selectedEntryKeys.clear();
+                });
+              },
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(color: AppColors.glassBorder),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              ),
+              child: Text("Cancel", style: TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.w600)),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: filteredEntries.isEmpty
+                  ? null
+                  : () {
+                      setState(() {
+                        if (allSelected) {
+                          _selectedEntryKeys.clear();
+                        } else {
+                          for (final e in filteredEntries) {
+                            _selectedEntryKeys.add(_getEntryKey(e));
+                          }
+                        }
+                      });
+                    },
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(color: AppColors.primary.withValues(alpha: 0.45)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              ),
+              child: Text(
+                allSelected ? "Clear" : "Select All",
+                style: TextStyle(color: AppColors.primaryLight, fontWeight: FontWeight.w600),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 8),
             Expanded(
               child: ElevatedButton.icon(
                 onPressed: _selectedEntryKeys.isEmpty ? null : _deleteSelectedEntries,
@@ -1067,6 +1093,34 @@ class _ModernHistoryCard extends StatelessWidget {
     required this.onLongPress,
     required this.onDelete,
   });
+
+  String _formatMs(int ms) {
+    final totalSecs = (ms ~/ 1000).clamp(0, 86400);
+    final hrs = totalSecs ~/ 3600;
+    final mins = (totalSecs % 3600) ~/ 60;
+    final secs = totalSecs % 60;
+    if (hrs > 0) {
+      return '$hrs:${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+    }
+    return '$mins:${secs.toString().padLeft(2, '0')}';
+  }
+
+  String _resolveSourceLabel(LinkModel link, WatchEntry entry) {
+    final id = link.id.toLowerCase();
+    final url = link.originalUrl.toLowerCase();
+    final cat = (entry.category.isNotEmpty ? entry.category : link.category).trim();
+    if (id.contains('hotpic') || url.contains('hotpic') || url.contains('kiwi')) return 'HotPic';
+    if (id.startsWith('kb_') || url.contains('kamababa')) return 'KamaBaba';
+    if (id.startsWith('framextv_') || cat.toLowerCase().contains('framextv')) return 'FrameXTV';
+    if (id.startsWith('vega_') || url.contains('vegamovies')) return 'VegaMovies';
+    if (url.contains('youtube.com') || url.contains('youtu.be')) return 'YouTube';
+    if (url.contains('pornhub')) return 'Pornhub';
+    if (url.contains('xhamster')) return 'xHamster';
+    if (cat.isNotEmpty && cat.toLowerCase() != 'general') {
+      return cat.split('/').first.trim();
+    }
+    return '';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1151,12 +1205,12 @@ class _ModernHistoryCard extends StatelessWidget {
                       ),
                     ),
 
-                  // ── Thumbnail (16:9 Aspect Ratio) ──────────────
+                  // ── Thumbnail (True 16:9 Aspect Ratio) ─────────
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
                     child: SizedBox(
-                      width: 110,
-                      height: 72,
+                      width: 120,
+                      height: 68,
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
@@ -1190,6 +1244,29 @@ class _ModernHistoryCard extends StatelessWidget {
                               ),
                             ),
                           ),
+                          // Total Duration Badge (bottom-right)
+                          if (entry.totalDurationMs > 0 || (link.duration != null && link.duration!.trim().isNotEmpty && link.duration != '00:00'))
+                            Positioned(
+                              right: 4,
+                              bottom: hasProgress ? 6 : 4,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.78),
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                                child: Text(
+                                  entry.totalDurationMs > 0
+                                      ? _formatMs(entry.totalDurationMs)
+                                      : link.duration!.trim(),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
                           // Red Progress Indicator Bar
                           if (hasProgress)
                             Positioned(
@@ -1264,6 +1341,25 @@ class _ModernHistoryCard extends StatelessWidget {
                               ],
                             ),
 
+                            // Source / Plugin Badge
+                            if (_resolveSourceLabel(link, entry).isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: AppColors.primary.withValues(alpha: 0.3), width: 0.6),
+                                ),
+                                child: Text(
+                                  _resolveSourceLabel(link, entry),
+                                  style: TextStyle(
+                                    color: AppColors.primaryLight,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+
                             // Time Slot Pill
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
@@ -1282,7 +1378,7 @@ class _ModernHistoryCard extends StatelessWidget {
                               ),
                             ),
 
-                            // Progress Percentage Pill
+                            // Resume / Progress Pill
                             if (hasProgress)
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
@@ -1293,8 +1389,8 @@ class _ModernHistoryCard extends StatelessWidget {
                                 ),
                                 child: Text(
                                   progressPct > 0
-                                      ? "${progressPct.round()}% watched"
-                                      : "▶ ${(entry.positionMs ~/ 60000)}:${((entry.positionMs ~/ 1000) % 60).toString().padLeft(2, '0')}",
+                                      ? "Resume ${_formatMs(entry.positionMs)} • ${progressPct.round()}%"
+                                      : "Resume ${_formatMs(entry.positionMs)}",
                                   style: const TextStyle(
                                     color: AppColors.danger,
                                     fontSize: 9.5,

@@ -125,22 +125,29 @@ class FastNetworkImage extends StatelessWidget {
         child: Stack(
         fit: StackFit.expand,
         children: [
-          // 1. Ambient Blurred Background Image (Ultra-low res 48px + sigma 8 in RepaintBoundary for 120fps smooth scrolling)
+          // 1. Seamless Top-Quality Image-Matched Ambient Background
+          // Reuses the exact same memory/disk cache entry as foreground for 0 extra network cost
           ClipRect(
             child: RepaintBoundary(
               child: ImageFiltered(
-                imageFilter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                imageFilter: ImageFilter.blur(
+                  sigmaX: 8.5,
+                  sigmaY: 8.5,
+                  tileMode: TileMode.mirror,
+                ),
                 child: Transform.scale(
-                  scale: 1.25,
+                  scale: 1.08,
                   child: CachedNetworkImage(
                     imageUrl: effectiveUrl,
                     width: width,
                     height: height,
                     fit: BoxFit.cover,
-                    memCacheWidth: 48,
-                    maxWidthDiskCache: 160,
-                    maxHeightDiskCache: 160,
-                    filterQuality: FilterQuality.none,
+                    memCacheWidth: effectiveMemWidth,
+                    maxWidthDiskCache: 1280,
+                    maxHeightDiskCache: 1280,
+                    filterQuality: FilterQuality.medium,
+                    fadeInDuration: const Duration(milliseconds: 60),
+                    fadeOutDuration: const Duration(milliseconds: 30),
                     httpHeaders: resolvedHeaders,
                     placeholder: (c, u) => Container(color: placeholderColor ?? const Color(0xFF111827)),
                     errorWidget: (c, u, e) => Container(color: placeholderColor ?? const Color(0xFF111827)),
@@ -149,34 +156,54 @@ class FastNetworkImage extends StatelessWidget {
               ),
             ),
           ),
-          // 2. Subtle Dark Scrim to provide contrast and let the foreground image pop
+          // 2. Subtle Edge Vignette so foreground stays crisp while side image remains rich & clear
           Positioned.fill(
-            child: Container(
-              color: Colors.black.withValues(alpha: 0.28),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment.center,
+                  radius: 0.95,
+                  colors: [
+                    Colors.transparent,
+                    Colors.black.withValues(alpha: 0.14),
+                  ],
+                ),
+              ),
             ),
           ),
-          // 3. Crisp Full Foreground Image (BoxFit.contain so nothing is cropped)
+          // 3. Crisp Full Foreground Image (BoxFit.contain with subtle depth shadow)
           Center(
-            child: CachedNetworkImage(
-              imageUrl: effectiveUrl,
-              width: width,
-              height: height,
-              fit: BoxFit.contain,
-              alignment: Alignment.center,
-              memCacheWidth: effectiveMemWidth,
-              maxWidthDiskCache: 1280,
-              maxHeightDiskCache: 1280,
-              filterQuality: FilterQuality.medium,
-              fadeInDuration: const Duration(milliseconds: 60),
-              fadeOutDuration: const Duration(milliseconds: 30),
-              httpHeaders: resolvedHeaders,
-              placeholder: (context, url) => customPlaceholder ?? _buildPlaceholder(),
-              errorWidget: (context, url, error) => _buildErrorWidget(
-                context,
-                effectiveUrl,
-                resolvedHeaders,
-                effectiveMemWidth,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.38),
+                    blurRadius: 16,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+              child: CachedNetworkImage(
+                imageUrl: effectiveUrl,
+                width: width,
+                height: height,
                 fit: BoxFit.contain,
+                alignment: Alignment.center,
+                memCacheWidth: effectiveMemWidth,
+                maxWidthDiskCache: 1280,
+                maxHeightDiskCache: 1280,
+                filterQuality: FilterQuality.medium,
+                fadeInDuration: const Duration(milliseconds: 60),
+                fadeOutDuration: const Duration(milliseconds: 30),
+                httpHeaders: resolvedHeaders,
+                placeholder: (context, url) => customPlaceholder ?? _buildPlaceholder(),
+                errorWidget: (context, url, error) => _buildErrorWidget(
+                  context,
+                  effectiveUrl,
+                  resolvedHeaders,
+                  effectiveMemWidth,
+                  fit: BoxFit.contain,
+                ),
               ),
             ),
           ),

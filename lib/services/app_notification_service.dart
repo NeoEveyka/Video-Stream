@@ -573,7 +573,12 @@ class AppNotificationService {
 
         if (msgId.isNotEmpty) {
           // 🚀 1. Instant delivery acknowledgment to Cloudflare D1 (Converts single tick -> double tick for sender)
-          unawaited(CloudflareDbService.instance.markMessagesDelivered([msgId]));
+          // Awaited with a short timeout so background/killed isolates don't exit before the ack completes.
+          try {
+            await CloudflareDbService.instance
+                .markMessagesDelivered([msgId])
+                .timeout(const Duration(seconds: 4));
+          } catch (_) {}
           // 🚀 2. Send status over Go relay if active
           try {
             GoRelayService.instance.sendMessageStatus('message_delivered', {

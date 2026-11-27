@@ -8,6 +8,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart'
     hide VideoTrack;
+import 'playback_settings_service.dart';
 
 // ignore_for_file: close_sinks
 
@@ -444,19 +445,20 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// Creates an instance of a video player and returns its textureId.
   @override
   Future<int?> create(DataSource dataSource) async {
+    final bool useHwDec = PlaybackSettingsService.hardwareAccel;
     final player = Player(
       configuration: const PlayerConfiguration(
         pitch: true,
-        bufferSize: 32 * 1024 * 1024,
+        bufferSize: 8 * 1024 * 1024,
       ),
     );
 
     final completer = Completer<void>();
     final videoController = VideoController(
       player,
-      configuration: const VideoControllerConfiguration(
-        enableHardwareAcceleration: true,
-        hwdec: 'auto-safe',
+      configuration: VideoControllerConfiguration(
+        enableHardwareAcceleration: useHwDec,
+        hwdec: useHwDec ? 'auto-safe' : 'no',
       ),
     );
     final streamController = StreamController<VideoEvent>();
@@ -515,23 +517,30 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         await plat.setProperty('hr-seek', 'no');
         await plat.setProperty('hr-seek-framedrop', 'yes');
         await plat.setProperty('cache', 'yes');
-        await plat.setProperty('cache-secs', '120');
-        await plat.setProperty('demuxer-max-bytes', '33554432');
-        await plat.setProperty('demuxer-max-back-bytes', '16777216');
-        await plat.setProperty('demuxer-readahead-secs', '25');
+        await plat.setProperty('cache-secs', '20');
+        await plat.setProperty('demuxer-max-bytes', '12582912');
+        await plat.setProperty('demuxer-max-back-bytes', '4194304');
+        await plat.setProperty('demuxer-readahead-secs', '8');
         await plat.setProperty('cache-pause', 'yes');
-        await plat.setProperty('cache-pause-wait', '1.5');
-        await plat.setProperty('cache-pause-initial', 'yes');
-        await plat.setProperty('demuxer-lavf-buffersize', '131072');
-        await plat.setProperty('stream-buffer-size', '131072');
+        await plat.setProperty('cache-pause-wait', '0.5');
+        await plat.setProperty('cache-pause-initial', 'no');
+        await plat.setProperty('demuxer-lavf-probesize', '524288');
+        await plat.setProperty('demuxer-lavf-analyzeduration', '2');
+        await plat.setProperty(
+          'demuxer-lavf-o',
+          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=2,rw_timeout=10000000',
+        );
+        await plat.setProperty('demuxer-lavf-buffersize', '65536');
+        await plat.setProperty('stream-buffer-size', '65536');
         await plat.setProperty('demuxer-reopen-streaming', 'yes');
-        await plat.setProperty('network-timeout', '15');
+        await plat.setProperty('tls-verify', 'no');
+        await plat.setProperty('network-timeout', '10');
         // ðŸ›¡ï¸ Downmix 5.1/7.1 surround audio to stereo to prevent OpenSL ES crash on Vivo/Xiaomi/Samsung devices
         await plat.setProperty('audio-channels', 'stereo');
         // âš¡ Prioritize Hindi audio tracks if available in multi-audio containers/manifests
         await plat.setProperty('alang', 'hin,hi,hindi,eng,en');
         // ðŸ›¡ï¸ Safe hardware decoding with automatic fallback for 10-bit HEVC (x265)
-        await plat.setProperty('hwdec', 'auto-safe');
+        await plat.setProperty('hwdec', useHwDec ? 'auto-safe' : 'no');
       }
     } catch (_) {}
 
@@ -725,6 +734,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       Duration? duration;
       Timer? fallbackTimer;
       bool hasError = false;
+      bool isCurrentlyBuffering = false;
 
       void notify({bool force = false}) {
         if (!completer.isCompleted) {
@@ -765,10 +775,15 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         }
       }
 
-      // Fast-start grace timer: if probe takes > 2500ms, force initialization so live streams start playing immediately!
-      fallbackTimer = Timer(const Duration(milliseconds: 2500), () {
+      // Fast-start grace timer: if probe takes > 4500ms AND stream actually has tracks/buffer, force initialization!
+      fallbackTimer = Timer(const Duration(milliseconds: 4500), () {
         if (!completer.isCompleted) {
-          notify(force: true);
+          final hasMedia = player.state.tracks.video.length > 2 ||
+              player.state.tracks.audio.length > 2 ||
+              player.state.buffer > Duration.zero;
+          if (hasMedia) {
+            notify(force: true);
+          }
         }
       });
       _fallbackTimers[textureId] = fallbackTimer;
@@ -827,6 +842,12 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
           (event) async {
             await completer.future;
             if (!streamController.isClosed) {
+              if (event && isCurrentlyBuffering && !player.state.buffering) {
+                isCurrentlyBuffering = false;
+                streamController.add(
+                  VideoEvent(eventType: VideoEventType.bufferingEnd),
+                );
+              }
               streamController.add(
                 VideoEvent(
                   eventType: VideoEventType.isPlayingStateUpdate,
@@ -842,6 +863,12 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
           (event) async {
             await completer.future;
             if (event && !streamController.isClosed) {
+              if (isCurrentlyBuffering) {
+                isCurrentlyBuffering = false;
+                streamController.add(
+                  VideoEvent(eventType: VideoEventType.bufferingEnd),
+                );
+              }
               streamController.add(
                 VideoEvent(
                   eventType: VideoEventType.completed,
@@ -856,6 +883,12 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
           (event) async {
             await completer.future;
             if (!streamController.isClosed) {
+              // Do not show buffering spinner if MPV is actively playing and not stalled
+              if (event && player.state.playing && !player.state.buffering) {
+                return;
+              }
+              if (isCurrentlyBuffering == event) return;
+              isCurrentlyBuffering = event;
               streamController.add(
                 VideoEvent(
                   eventType: event

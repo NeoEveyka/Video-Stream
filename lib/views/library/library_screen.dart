@@ -1,40 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
-import '../../models/link_model.dart';
-import '../../models/plugin_model.dart';
+import '../../models/album_model.dart';
+import '../../providers/album_provider.dart';
 import '../../providers/auth_provider.dart';
-import '../../providers/link_provider.dart';
-import '../../providers/plugin_provider.dart';
-import '../../providers/theme_provider.dart';
-import '../../providers/watch_party_provider.dart';
 import '../../providers/liked_videos_provider.dart';
-import '../../services/url_extractor_service.dart';
+import '../../providers/link_provider.dart';
+import '../../providers/theme_provider.dart';
 import '../../utils/constants.dart';
-import '../player/video_player_screen.dart';
-import '../plugins/framextv/framextv_explorer_screen.dart';
-import '../plugins/gaiaflix/gaiaflix_explorer_screen.dart';
-import '../plugins/hotpic/hotpic_explorer_screen.dart';
-import '../plugins/kamababa/kamababa_explorer_screen.dart';
-import '../plugins/plugins_screen.dart';
-import '../plugins/vegamovies/vegamovies_explorer_screen.dart';
-import '../study/study_home_screen.dart';
-import '../watch_party/watch_party_room_screen.dart';
-import '../watch_party/widgets/watch_party_password_dialog.dart';
+import '../../widgets/album_card.dart';
+import '../../widgets/create_album_dialog.dart';
+import '../albums/albums_screen.dart';
+import '../home/history_screen.dart';
 import 'widgets/library_bookmarks_section.dart';
 import 'widgets/library_category_chips.dart';
 import 'widgets/library_header.dart';
 import 'widgets/library_liked_section.dart';
-import 'widgets/library_metric_card.dart';
-import 'widgets/library_plugins_section.dart';
-import 'widgets/library_quick_add_card.dart';
 import 'widgets/library_recent_section.dart';
 import 'widgets/library_search_bar.dart';
-import 'widgets/library_watch_party_card.dart';
 
-/// Systematic, modular, and highly structured Library Screen
+/// Focused Personal Media Library: Albums (Created + Saved), Saved Videos, Uploads, Liked, and Watch History.
 class LibraryScreen extends StatefulWidget {
   final void Function(int tabIndex)? onSelectTab;
   const LibraryScreen({super.key, this.onSelectTab});
@@ -48,388 +34,227 @@ class _LibraryScreenState extends State<LibraryScreen>
   @override
   bool get wantKeepAlive => true;
 
-  // Active view category: 'hub', 'recent', 'bookmarks', 'plugins', 'party'
+  // Active view category: 'hub', 'albums', 'bookmarks', 'recent', 'liked'
   String _activeCategory = 'hub';
   final TextEditingController _searchController = TextEditingController();
-  final TextEditingController _quickUrlController = TextEditingController();
-  bool _isQuickSaving = false;
-  bool _isJoiningParty = false;
 
   @override
   void dispose() {
     _searchController.dispose();
-    _quickUrlController.dispose();
     super.dispose();
   }
 
-  // ── Quick Add / Save Link ──────────────────────────────────────────────────
-  Future<void> _handleQuickPlay() async {
-    final rawUrl = _quickUrlController.text.trim();
-    if (rawUrl.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Please enter or paste a valid video URL"),
-          backgroundColor: AppColors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-
-    final user = context.read<AuthProvider>().userModel;
-    final tempLink = LinkModel(
-      id: 'quick_${DateTime.now().millisecondsSinceEpoch}',
-      userId: user.uid,
-      userName: user.displayName,
-      userAvatar: user.photoUrl,
-      title: "Stream Playback",
-      originalUrl: rawUrl,
-      isPublic: false,
-      createdAt: DateTime.now(),
-    );
-
-    Navigator.push(
-      context,
-      VideoPlayerScreen.route(link: tempLink, isTempPlayback: true),
-    );
-  }
-
-  Future<void> _handleQuickSave() async {
-    final rawUrl = _quickUrlController.text.trim();
-    if (rawUrl.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Please enter or paste a valid video URL"),
-          backgroundColor: AppColors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-
-    final linkProv = context.read<LinkProvider>();
-    final authProv = context.read<AuthProvider>();
-
-    if (linkProv.isUrlAlreadySaved(rawUrl)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Link is already saved in your library!"),
-          backgroundColor: AppColors.warningYellow,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-
-    setState(() => _isQuickSaving = true);
-    FocusScope.of(context).unfocus();
-
-    try {
-      final extractRes = await UrlExtractorService.extractMediaUrl(rawUrl);
-      final finalTitle =
-          (extractRes.title != null && extractRes.title!.isNotEmpty)
-              ? extractRes.title!
-              : "Saved Video Link";
-      final thumb = extractRes.thumbnailUrl ?? "";
-      final directStream = (extractRes.extractedMp4Url != null &&
-              UrlExtractorService.shouldSaveExtractedUrl(
-                extractRes.extractedMp4Url!,
-              ))
-          ? extractRes.extractedMp4Url
-          : null;
-
-      final newLink = LinkModel(
-        id: 'lib_${DateTime.now().millisecondsSinceEpoch}',
-        userId: authProv.userModel.uid,
-        userName: authProv.userModel.displayName,
-        userAvatar: authProv.userModel.photoUrl,
-        title: finalTitle,
-        description: "Saved via Media Library Quick Import",
-        originalUrl: rawUrl,
-        extractedMp4Url: directStream,
-        thumbnailUrl: thumb,
-        category: "General",
-        isPublic: false,
-        createdAt: DateTime.now(),
-      );
-
-      final success = await linkProv.addLink(newLink);
-      if (mounted) {
-        setState(() => _isQuickSaving = false);
-        if (success) {
-          _quickUrlController.clear();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text("Saved '$finalTitle' to your Library!"),
-              backgroundColor: AppColors.success,
-              behavior: SnackBarBehavior.floating,
+  Widget _buildQuickActionsRow(
+    BuildContext context, {
+    required int albumsCount,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: _LibraryActionTile(
+              icon: Icons.create_new_folder_rounded,
+              accentColor: const Color(0xFF2AABEE),
+              title: "Create Album",
+              subtitle: "$albumsCount collections",
+              onTap: () => showCreateAlbumDialog(context),
             ),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text("Failed to save link. Please try again."),
-              backgroundColor: AppColors.danger,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isQuickSaving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Error saving link: $e"),
-            backgroundColor: AppColors.danger,
-            behavior: SnackBarBehavior.floating,
           ),
-        );
-      }
-    }
-  }
-
-  Future<void> _pasteFromClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    if (data != null && data.text != null && data.text!.trim().isNotEmpty) {
-      _quickUrlController.text = data.text!.trim();
-      HapticFeedback.lightImpact();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("URL pasted from clipboard!"),
-          duration: Duration(seconds: 1),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
-  }
-
-  // ── Watch Party Quick Join with Code ─────────────────────────────────────────
-  void _showJoinPartyDialog() {
-    final codeCtrl = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.cardBg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: AppColors.glassBorder),
-        ),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.group_work_rounded,
-                color: AppColors.primary,
-                size: 20,
+          const SizedBox(width: 10),
+          Expanded(
+            child: _LibraryActionTile(
+              icon: Icons.history_rounded,
+              accentColor: AppColors.accent,
+              title: "Watch History",
+              subtitle: "Resume watched",
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const HistoryScreen()),
               ),
             ),
-            const SizedBox(width: 10),
-            Text(
-              "Join Watch Party",
-              style: GoogleFonts.outfit(
-                color: AppColors.textPrimary,
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              "Enter the 6-digit room code shared by your friend:",
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: codeCtrl,
-              maxLength: 6,
-              keyboardType: TextInputType.number,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: AppColors.textPrimary,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 6,
-              ),
-              decoration: InputDecoration(
-                hintText: "000000",
-                hintStyle: TextStyle(
-                  color: AppColors.textMuted,
-                  letterSpacing: 6,
-                ),
-                filled: true,
-                fillColor: AppColors.surfaceLight,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: AppColors.glassBorder),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: AppColors.glassBorder),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: AppColors.primary, width: 1.5),
-                ),
-                counterText: "",
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text("Cancel", style: TextStyle(color: AppColors.textMuted)),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              final code = codeCtrl.text.trim();
-              if (code.length != 6) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text("Please enter a valid 6-digit code"),
-                    backgroundColor: AppColors.warningYellow,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-                return;
-              }
-              Navigator.pop(ctx);
-              _joinRoomWithCode(code);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            ),
-            child: const Text("Join Room"),
           ),
         ],
       ),
     );
   }
 
-  Future<void> _joinRoomWithCode(String code, [String? password]) async {
-    final auth = context.read<AuthProvider>();
-    final partyProv = context.read<WatchPartyProvider>();
-
-    setState(() => _isJoiningParty = true);
-
-    final success = await partyProv.joinRoom(
-      guestUser: auth.userModel,
-      roomCode: code,
-      providedPassword: password,
-    );
-
-    if (!mounted) return;
-    setState(() => _isJoiningParty = false);
-
-    if (success) {
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute(builder: (_) => const WatchPartyRoomScreen()));
-    } else {
-      final err = partyProv.joinErrorMessage ?? '';
-      if (err == 'PASSWORD_REQUIRED' || err == 'INCORRECT_PASSWORD') {
-        final pass = await showWatchPartyPasswordDialog(
-          context,
-          partyTitle: 'Party #$code',
-        );
-        if (pass != null && pass.isNotEmpty && mounted) {
-          _joinRoomWithCode(code, pass);
-        }
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(err.isNotEmpty ? err : "Room not found or expired."),
-            backgroundColor: AppColors.danger,
-            behavior: SnackBarBehavior.floating,
+  Widget _buildAlbumsSection(
+    BuildContext context, {
+    required List<AlbumModel> albums,
+    required bool isGrid,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: Colors.amber.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.collections_bookmark_rounded,
+                color: Colors.amber,
+                size: 16,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                "My & Saved Albums (${albums.length})",
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: () => showCreateAlbumDialog(context),
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: const Text("Create", style: TextStyle(fontSize: 12)),
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFF2AABEE),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AlbumsScreen()),
+              ),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.primaryLight,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                visualDensity: VisualDensity.compact,
+              ),
+              child: const Text("View All", style: TextStyle(fontSize: 12)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (albums.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.cardBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.glassBorder, width: 0.8),
+            ),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.folder_special_rounded,
+                  size: 32,
+                  color: AppColors.textMuted,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  "No Albums Yet",
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13.5,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  "Create an album or bookmark public albums to organize your videos.",
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  onPressed: () => showCreateAlbumDialog(context),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text("Create Album"),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2AABEE),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else if (isGrid)
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: albums.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, index) => AlbumCard(
+              album: albums[index],
+              isHorizontal: false,
+            ),
+          )
+        else
+          SizedBox(
+            height: 224,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: albums.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (context, index) => AlbumCard(
+                album: albums[index],
+                isHorizontal: true,
+              ),
+            ),
           ),
-        );
-      }
-    }
+      ],
+    );
   }
 
-  // ── Launching Plugins ───────────────────────────────────────────────────────
-  void _launchPlugin(PluginModel plugin) {
-    HapticFeedback.selectionClick();
-    final prov = context.read<PluginProvider>();
-    if (!plugin.isEnabled) {
-      prov.togglePlugin(plugin.id, true);
-    }
-
-    if (plugin.isHotPic) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const HotPicExplorerScreen()),
-      );
-    } else if (plugin.isVegaMovies) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const VegaMoviesExplorerScreen()),
-      );
-    } else if (plugin.isGaiaFlix) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const GaiaFlixExplorerScreen()),
-      );
-    } else if (plugin.isFrameXTV) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const FrameXTVExplorerScreen()),
-      );
-    } else if (plugin.isKamaBaba) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const KamaBabaExplorerScreen()),
-      );
-    } else if (plugin.isPWStudy) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const StudyHomeScreen()),
-      );
-    } else {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const PluginsScreen()),
-      );
-    }
-  }
-
-  // ── Build Screen ────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     super.build(context);
     context.watch<ThemeProvider>();
     final linkProv = context.watch<LinkProvider>();
-    final pluginProv = context.watch<PluginProvider>();
-    final partyProv = context.watch<WatchPartyProvider>();
+    final albumProv = context.watch<AlbumProvider>();
+    final likedProv = context.watch<LikedVideosProvider>();
     final authUser = context.watch<AuthProvider>().userModel;
 
     final userUploaded = linkProv.uploadedLinks;
     final bookmarkedVideos = linkProv.savedLinks;
-    final likedProv = context.watch<LikedVideosProvider>();
     final likedVideos = likedProv.likedVideos;
-    final installedPlugins = pluginProv.installedPlugins
-        .where((p) => !p.isDailyMotion && !p.isArchiveOrg)
-        .toList();
-    final activePluginsCount = installedPlugins.where((p) => p.isEnabled).length;
-    final currentPartyRoom = partyProv.currentRoom;
+
+    // Combine user's created albums + bookmarked/saved albums (deduplicated)
+    final seenAlbumIds = <String>{};
+    final allLibraryAlbums = <AlbumModel>[];
+    for (final a in [
+      ...albumProv.rootUserAlbums,
+      ...albumProv.getBookmarkedAlbums(authUser.uid),
+    ]) {
+      if (seenAlbumIds.add(a.id)) {
+        allLibraryAlbums.add(a);
+      }
+    }
 
     final query = _searchController.text.trim().toLowerCase();
+
+    final filteredAlbums = query.isEmpty
+        ? allLibraryAlbums
+        : allLibraryAlbums
+            .where(
+              (a) =>
+                  a.title.toLowerCase().contains(query) ||
+                  a.description.toLowerCase().contains(query),
+            )
+            .toList();
+
     final filteredRecent = query.isEmpty
         ? userUploaded
         : userUploaded
@@ -463,17 +288,6 @@ class _LibraryScreenState extends State<LibraryScreen>
             )
             .toList();
 
-    final filteredPlugins = query.isEmpty
-        ? installedPlugins
-        : installedPlugins
-            .where(
-              (p) =>
-                  p.name.toLowerCase().contains(query) ||
-                  p.description.toLowerCase().contains(query) ||
-                  p.type.displayName.toLowerCase().contains(query),
-            )
-            .toList();
-
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -483,8 +297,7 @@ class _LibraryScreenState extends State<LibraryScreen>
           onRefresh: () async {
             HapticFeedback.lightImpact();
             linkProv.listenToStreams(authUser.uid);
-            await pluginProv.refresh();
-            await partyProv.refreshParties();
+            albumProv.listenToAlbumStreams(authUser.uid);
             await likedProv.load(authUser.uid);
           },
           child: CustomScrollView(
@@ -497,31 +310,28 @@ class _LibraryScreenState extends State<LibraryScreen>
                 child: LibraryHeader(),
               ),
 
-              // 2. Structured Dashboard Metric Counter Grid
+              // 2. Quick Actions: Create Album & Watch History
               SliverToBoxAdapter(
-                child: LibraryMetricsGrid(
-                  savedCount: bookmarkedVideos.length,
-                  recentCount: userUploaded.length,
-                  likedCount: likedVideos.length,
-                  pluginsCount: activePluginsCount,
-                  hasPartyRoom: currentPartyRoom != null,
+                child: _buildQuickActionsRow(
+                  context,
+                  albumsCount: allLibraryAlbums.length,
                 ),
               ),
 
-              // 3. Category / Filter Selector Bar
+              // 3. Focused Library Category Chips
               SliverToBoxAdapter(
                 child: LibraryCategoryChips(
                   activeCategory: _activeCategory,
+                  albumCount: allLibraryAlbums.length,
                   recentCount: userUploaded.length,
                   bookmarkCount: bookmarkedVideos.length,
                   likedCount: likedVideos.length,
-                  pluginCount: activePluginsCount,
                   onCategorySelected: (cat) =>
                       setState(() => _activeCategory = cat),
                 ),
               ),
 
-              // 4. Modern Search Bar
+              // 4. Search Bar
               SliverToBoxAdapter(
                 child: LibrarySearchBar(
                   controller: _searchController,
@@ -535,52 +345,29 @@ class _LibraryScreenState extends State<LibraryScreen>
 
               // 5. Dynamic Content Section based on _activeCategory
               if (_activeCategory == 'hub') ...[
-                // HUB VIEW: Systematic All-in-One Dashboard
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // A. Quick Add / Play Card
-                        LibraryQuickAddCard(
-                          controller: _quickUrlController,
-                          isSaving: _isQuickSaving,
-                          onInstantPlay: _handleQuickPlay,
-                          onSaveToLibrary: _handleQuickSave,
-                          onPaste: _pasteFromClipboard,
+                        // A. My & Saved Albums
+                        _buildAlbumsSection(
+                          context,
+                          albums: filteredAlbums,
+                          isGrid: false,
                         ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 16),
 
-                        // B. Watch Party Status Card (if live room)
-                        if (currentPartyRoom != null) ...[
-                          LibraryWatchPartyCard(
-                            currentRoom: currentPartyRoom,
-                            isJoining: _isJoiningParty,
-                            onJoinWithCode: _showJoinPartyDialog,
-                          ),
-                          const SizedBox(height: 14),
-                        ],
-
-                        // C. Plugins Section
-                        LibraryPluginsSection(
-                          pluginProv: pluginProv,
-                          plugins: installedPlugins.take(4).toList(),
+                        // B. Saved / Bookmarked Videos
+                        LibraryBookmarksSection(
+                          bookmarks: filteredBookmarks.take(6).toList(),
                           showViewAll: true,
-                          onLaunchPlugin: _launchPlugin,
+                          onSelectTab: widget.onSelectTab,
                         ),
                         const SizedBox(height: 14),
 
-                        // D. Liked Videos Section
-                        LibraryLikedSection(
-                          likedVideos: filteredLiked.take(6).toList(),
-                          showViewAll: true,
-                          onViewAll: () =>
-                              setState(() => _activeCategory = 'liked'),
-                        ),
-                        const SizedBox(height: 14),
-
-                        // E. Recent Added Videos Section
+                        // C. My Uploaded / Added Videos
                         LibraryRecentSection(
                           links: filteredRecent.take(6).toList(),
                           showViewAll: true,
@@ -589,53 +376,29 @@ class _LibraryScreenState extends State<LibraryScreen>
                         ),
                         const SizedBox(height: 14),
 
-                        // F. Bookmarked Videos Section
-                        LibraryBookmarksSection(
-                          bookmarks: filteredBookmarks.take(6).toList(),
-                          showViewAll: true,
-                          onSelectTab: widget.onSelectTab,
-                        ),
-                        const SizedBox(height: 80),
-                      ],
-                    ),
-                  ),
-                ),
-              ] else if (_activeCategory == 'liked') ...[
-                // LIKED VIDEOS FOCUSED VIEW
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                        // D. Liked Videos
                         LibraryLikedSection(
-                          likedVideos: filteredLiked,
-                          showViewAll: false,
+                          likedVideos: filteredLiked.take(6).toList(),
+                          showViewAll: true,
+                          onViewAll: () =>
+                              setState(() => _activeCategory = 'liked'),
                         ),
                         const SizedBox(height: 80),
                       ],
                     ),
                   ),
                 ),
-              ] else if (_activeCategory == 'recent') ...[
-                // RECENT ADDED VIDEOS FOCUSED VIEW
+              ] else if (_activeCategory == 'albums') ...[
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        LibraryQuickAddCard(
-                          controller: _quickUrlController,
-                          isSaving: _isQuickSaving,
-                          onInstantPlay: _handleQuickPlay,
-                          onSaveToLibrary: _handleQuickSave,
-                          onPaste: _pasteFromClipboard,
-                        ),
-                        const SizedBox(height: 14),
-                        LibraryRecentSection(
-                          links: filteredRecent,
-                          showViewAll: false,
+                        _buildAlbumsSection(
+                          context,
+                          albums: filteredAlbums,
+                          isGrid: true,
                         ),
                         const SizedBox(height: 80),
                       ],
@@ -643,7 +406,6 @@ class _LibraryScreenState extends State<LibraryScreen>
                   ),
                 ),
               ] else if (_activeCategory == 'bookmarks') ...[
-                // BOOKMARKS FOCUSED VIEW
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -660,47 +422,118 @@ class _LibraryScreenState extends State<LibraryScreen>
                     ),
                   ),
                 ),
-              ] else if (_activeCategory == 'plugins') ...[
-                // PLUGINS MANAGEMENT FOCUSED VIEW
+              ] else if (_activeCategory == 'recent') ...[
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        LibraryPluginsSection(
-                          pluginProv: pluginProv,
-                          plugins: filteredPlugins,
+                        LibraryRecentSection(
+                          links: filteredRecent,
                           showViewAll: false,
-                          onLaunchPlugin: _launchPlugin,
                         ),
                         const SizedBox(height: 80),
                       ],
                     ),
                   ),
                 ),
-              ] else if (_activeCategory == 'party') ...[
-                // PARTY MODE FOCUSED VIEW
+              ] else if (_activeCategory == 'liked') ...[
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        LibraryWatchPartyCard(
-                          currentRoom: currentPartyRoom,
-                          isJoining: _isJoiningParty,
-                          onJoinWithCode: _showJoinPartyDialog,
-                          expandedView: true,
+                        LibraryLikedSection(
+                          likedVideos: filteredLiked,
+                          showViewAll: false,
                         ),
-                        const SizedBox(height: 14),
-                        LibraryPartyQuickRoomsView(partyProv: partyProv),
                         const SizedBox(height: 80),
                       ],
                     ),
                   ),
                 ),
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LibraryActionTile extends StatelessWidget {
+  final IconData icon;
+  final Color accentColor;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _LibraryActionTile({
+    required this.icon,
+    required this.accentColor,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppColors.cardBg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: accentColor.withValues(alpha: 0.35),
+              width: 0.9,
+            ),
+            boxShadow: AppColors.glassShadow,
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: accentColor, size: 18),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 10.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

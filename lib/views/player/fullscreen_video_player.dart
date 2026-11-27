@@ -572,6 +572,8 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     );
   }
 
+  bool? _lastAppliedIsPortrait;
+
   void _onControllerInitCheck() {
     // Keep sensor mode active so device auto-rotates freely in all directions
     if (widget.controller.value.isInitialized && mounted) {
@@ -588,6 +590,10 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
       isPortraitHint: widget.isPortrait,
       title: widget.title,
     );
+    if (_lastAppliedIsPortrait == isPort) {
+      return;
+    }
+    _lastAppliedIsPortrait = isPort;
     final orientations = isPort
         ? const [DeviceOrientation.portraitUp]
         : const [
@@ -623,6 +629,10 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
 
     if (isLeft) {
       if (_doubleTapAccumulatedSeconds > 0) {
+        final livePos = AppMediaKitVideoPlayer.getLivePosition(widget.controller);
+        _doubleTapBasePosition = (livePos != null && livePos > Duration.zero)
+            ? livePos
+            : val.position;
         _doubleTapAccumulatedSeconds = -10;
       } else {
         _doubleTapAccumulatedSeconds -= 10;
@@ -637,6 +647,10 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
       });
     } else {
       if (_doubleTapAccumulatedSeconds < 0) {
+        final livePos = AppMediaKitVideoPlayer.getLivePosition(widget.controller);
+        _doubleTapBasePosition = (livePos != null && livePos > Duration.zero)
+            ? livePos
+            : val.position;
         _doubleTapAccumulatedSeconds = 10;
       } else {
         _doubleTapAccumulatedSeconds += 10;
@@ -707,6 +721,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
           isPortraitHint: widget.isPortrait,
           title: widget.title,
         );
+    _lastAppliedIsPortrait = isPortrait;
     if (!_isDesktop) {
       FullscreenSystemUiHelper.enterFullscreen(isPortrait: isPortrait);
     }
@@ -735,7 +750,10 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     super.didUpdateWidget(oldWidget);
     if (widget.controller != oldWidget.controller) {
       oldWidget.controller.removeListener(_checkFullscreenVideoCompletion);
+      oldWidget.controller.removeListener(_onVideoControllerOrientationCheck);
       widget.controller.addListener(_checkFullscreenVideoCompletion);
+      widget.controller.addListener(_onVideoControllerOrientationCheck);
+      _lastAppliedIsPortrait = null;
       _hasTriggeredAutoNext = false;
       _isScrubbing = false;
       _scrubTargetDuration = Duration.zero;
@@ -803,20 +821,28 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
   void _checkFullscreenVideoCompletion() {
     if (!mounted || _hasTriggeredAutoNext) return;
     final val = widget.controller.value;
-    if (val.isInitialized && val.duration > Duration.zero) {
-      final isNearEnd =
-          val.position >= val.duration ||
-          (val.duration.inMilliseconds - val.position.inMilliseconds).abs() <=
-              800;
-      if (isNearEnd &&
-          (!val.isPlaying || val.position >= val.duration) &&
-          !val.isBuffering &&
-          PlaybackSettingsService.autoPlayNext) {
-        if (widget.hasNext) {
-          _hasTriggeredAutoNext = true;
-          _showToast("Playing next video...", Icons.skip_next_rounded);
-          widget.onNext?.call();
-        }
+    if (!val.isInitialized) return;
+
+    final liveDur = AppMediaKitVideoPlayer.getLiveDuration(widget.controller);
+    final dur = (liveDur != null && liveDur > Duration.zero)
+        ? liveDur
+        : val.duration;
+    final livePos = AppMediaKitVideoPlayer.getLivePosition(widget.controller);
+    final pos = (livePos != null && livePos > Duration.zero)
+        ? livePos
+        : val.position;
+
+    final isNearEnd = val.isCompleted ||
+        (dur > Duration.zero &&
+            (pos >= dur || (dur.inMilliseconds - pos.inMilliseconds).abs() <= 800));
+    if (isNearEnd &&
+        (!val.isPlaying || val.isCompleted || (dur > Duration.zero && pos >= dur)) &&
+        !val.isBuffering &&
+        PlaybackSettingsService.autoPlayNext) {
+      if (widget.hasNext) {
+        _hasTriggeredAutoNext = true;
+        _showToast("Playing next video...", Icons.skip_next_rounded);
+        widget.onNext?.call();
       }
     }
   }
@@ -994,6 +1020,25 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     _swipeHUDTimer?.cancel();
   }
 
+  Duration _computeDragTarget(
+    VideoPlayerValue val,
+    Duration duration,
+    int secondsDelta,
+  ) {
+    final livePos = AppMediaKitVideoPlayer.getLivePosition(widget.controller);
+    final currentPos = (livePos != null && livePos > Duration.zero)
+        ? livePos
+        : val.position;
+    final newPos = currentPos + Duration(seconds: secondsDelta);
+    if (newPos < Duration.zero) return Duration.zero;
+    if (duration > Duration.zero && newPos >= duration) {
+      return duration > const Duration(seconds: 1)
+          ? duration - const Duration(milliseconds: 300)
+          : duration;
+    }
+    return newPos;
+  }
+
   void _onHorizontalDragUpdate(DragUpdateDetails details) {
     if (_isLocked) return;
     _dragAccumulator += details.primaryDelta ?? 0;
@@ -1009,10 +1054,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     final secondsDelta = (_dragAccumulator / 70.0 * 10).round();
     if (secondsDelta == 0) return;
 
-    final newPos = val.position + Duration(seconds: secondsDelta);
-    final clampedPos = newPos < Duration.zero
-        ? Duration.zero
-        : (newPos > duration ? duration : newPos);
+    final clampedPos = _computeDragTarget(val, duration, secondsDelta);
 
     _swipeHUDTimer?.cancel();
     setState(() {
@@ -1051,19 +1093,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
 
     final secondsDelta = (_dragAccumulator / 70.0 * 10).round();
     if (secondsDelta != 0) {
-      final livePos = AppMediaKitVideoPlayer.getLivePosition(widget.controller);
-      final currentPos = (livePos != null && livePos > Duration.zero)
-          ? livePos
-          : val.position;
-      final newPos = currentPos + Duration(seconds: secondsDelta);
-      final clampedPos = newPos < Duration.zero
-          ? Duration.zero
-          : (duration > Duration.zero && newPos >= duration
-                ? (duration > const Duration(seconds: 1)
-                      ? duration - const Duration(milliseconds: 300)
-                      : duration)
-                : newPos);
-
+      final clampedPos = _computeDragTarget(val, duration, secondsDelta);
       _safeSeekTo(clampedPos, duration);
     }
 
@@ -1080,6 +1110,9 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
   }
 
   // â”€â”€ Vertical Drag (Left = Brightness, Right = Volume) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  double _lastSentBrightness = -1.0;
+  double _lastSentVolume = -1.0;
+
   void _onVerticalDragStart(DragStartDetails details, double screenWidth) {
     if (_isLocked) return;
     _verticalHUDTimer?.cancel();
@@ -1088,7 +1121,9 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
 
   void _onVerticalDragUpdate(DragUpdateDetails details, double screenHeight) {
     if (_isLocked) return;
-    final delta = -details.primaryDelta! / (screenHeight * 0.6);
+    final primaryDelta = details.primaryDelta ?? 0.0;
+    if (primaryDelta == 0.0) return;
+    final delta = -primaryDelta / (screenHeight * 0.6);
 
     _verticalHUDTimer?.cancel();
     setState(() {
@@ -1096,15 +1131,28 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
         _brightness = (_brightness + delta).clamp(0.01, 1.0);
         _showBrightnessHUD = true;
         _showVolumeHUD = false;
-        _platformChannel.invokeMethod('setBrightness', {
-          'brightness': _brightness,
-        });
+        if ((_brightness - _lastSentBrightness).abs() >= 0.01 ||
+            _brightness <= 0.02 ||
+            _brightness >= 0.99) {
+          _lastSentBrightness = _brightness;
+          _platformChannel.invokeMethod('setBrightness', {
+            'brightness': _brightness,
+          });
+        }
       } else {
         _volume = (_volume + delta).clamp(0.0, 1.0);
         _showVolumeHUD = true;
         _showBrightnessHUD = false;
-        _platformChannel.invokeMethod('setVolume', {'volume': _volume});
-        widget.controller.setVolume(_volume);
+        if ((_volume - _lastSentVolume).abs() >= 0.01 ||
+            _volume <= 0.01 ||
+            _volume >= 0.99) {
+          _lastSentVolume = _volume;
+          if (!kIsWeb && Platform.isAndroid) {
+            _platformChannel.invokeMethod('setVolume', {'volume': _volume});
+          } else {
+            widget.controller.setVolume(_volume);
+          }
+        }
       }
     });
   }
@@ -2637,7 +2685,8 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                           valueListenable: widget.controller,
                           builder: (context, value, child) {
                             final isBuffering =
-                                (value.isBuffering || !value.isInitialized) &&
+                                (!value.isInitialized ||
+                                    (value.isBuffering && !value.isPlaying)) &&
                                 !_isScrubbing;
                             if (!isBuffering || (_showControls && !_isLocked)) {
                               return const SizedBox.shrink();
@@ -3159,8 +3208,8 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                             child: ValueListenableBuilder<VideoPlayerValue>(
                               valueListenable: widget.controller,
                               builder: (context, value, child) {
-                                final isBuffering =
-                                    value.isBuffering || !value.isInitialized;
+                                final isBuffering = !value.isInitialized ||
+                                    (value.isBuffering && !value.isPlaying);
                                 final isPlaying = value.isPlaying;
                                 final hasPrev =
                                     widget.hasPrevious && widget.onPrevious != null;

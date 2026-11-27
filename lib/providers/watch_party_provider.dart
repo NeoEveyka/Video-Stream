@@ -470,7 +470,7 @@ class WatchPartyProvider extends ChangeNotifier {
       formatHint: formatHint,
       httpHeaders: finalHeaders.isNotEmpty ? finalHeaders : const {},
       videoPlayerOptions: VideoPlayerOptions(
-        mixWithOthers: true,
+        mixWithOthers: true, // Allow Watch Party WebRTC call & video audio to coexist
       ),
     );
   }
@@ -478,12 +478,17 @@ class WatchPartyProvider extends ChangeNotifier {
   /// Initialize persistent video controller once for the entire room lifecycle
   Future<void> initVideoPlayer({bool forceReload = false}) async {
     if (_currentRoom == null) return;
-    if (_isInitializingVideo && !forceReload) return;
+    // Prevent concurrent inits — even forceReload waits for any active init to finish
+    if (_isInitializingVideo) return;
 
     final targetUrl = _currentRoom!.playableUrl.isNotEmpty ? _currentRoom!.playableUrl : _currentRoom!.originalUrl;
 
     if (!forceReload && _loadedStreamUrl == targetUrl && (_videoController != null || _ytController != null)) {
       return; // Already playing without interruption
+    }
+    // If same URL already loaded successfully and not forcing, skip
+    if (forceReload && _loadedStreamUrl == targetUrl && _isVideoInitialized && !_isVideoError) {
+      return;
     }
 
     _isInitializingVideo = true;
@@ -546,6 +551,41 @@ class WatchPartyProvider extends ChangeNotifier {
           }
         }
 
+        // 0. If URL is a webpage (not a direct media stream), extract FIRST instead of waiting 22s for 2 timeouts
+        bool didPreExtract = false;
+        final bool looksDirect = lower.contains('.mp4') ||
+            lower.contains('.m3u8') ||
+            lower.contains('.mkv') ||
+            lower.contains('.webm') ||
+            lower.contains('/stream/') ||
+            lower.contains('/proxy') ||
+            lower.contains('workers.dev') ||
+            lower.contains('surify.online') ||
+            lower.contains('/api/pb-stream');
+
+        if (!looksDirect && _currentRoom != null && _currentRoom!.originalUrl.isNotEmpty) {
+          try {
+            final orig = _currentRoom!.originalUrl;
+            final extraction = await UrlExtractorService.extractMediaUrl(orig).timeout(const Duration(seconds: 12));
+            if (extraction.success && extraction.hasDirectStream && extraction.extractedMp4Url != null) {
+              final freshStream = extraction.extractedMp4Url!;
+              currentStreamUrl = freshStream;
+              _loadedStreamUrl = freshStream;
+              didPreExtract = true;
+              if (_isHost && _currentRoom != null) {
+                final vType = (freshStream.toLowerCase().contains('.m3u8') || freshStream.toLowerCase().contains('hls')) ? 'hls' : 'mp4';
+                _partyService.updatePlayableUrl(
+                  roomId: _currentRoom!.roomId,
+                  playableUrl: freshStream,
+                  videoType: vType,
+                );
+              }
+            }
+          } catch (e) {
+            debugPrint("Pre-extraction note: $e");
+          }
+        }
+
         // 1. Direct Play with generous timeout for Windows WMF / network buffer probing
         try {
           _videoController = _createVideoController(currentStreamUrl, originalUrl: _currentRoom!.originalUrl);
@@ -566,8 +606,8 @@ class WatchPartyProvider extends ChangeNotifier {
           }
         }
 
-        // 3. Fallback to fresh extractor with original URL
-        if (!initialized && _currentRoom != null && _currentRoom!.originalUrl.isNotEmpty) {
+        // 3. Fallback to fresh extractor with original URL (if not already pre-extracted)
+        if (!initialized && !didPreExtract && _currentRoom != null && _currentRoom!.originalUrl.isNotEmpty) {
           try {
             final orig = _currentRoom!.originalUrl;
             final extraction = await UrlExtractorService.extractMediaUrl(orig).timeout(const Duration(seconds: 10));
@@ -671,24 +711,10 @@ class WatchPartyProvider extends ChangeNotifier {
           _isVideoError = false;
           _safeNotifyListeners();
 
-          // Attach sync engine
-          _syncEngine.startHeartbeat(
-            getController: () => _videoController!,
-            getRoom: () => _currentRoom ?? activeRoom,
-            onSyncLog: (status) {
-              if (_syncStatusText != status) {
-                _syncStatusText = status;
-                _safeNotifyListeners();
-              }
-            },
-          );
-
           final expectedSec = _syncEngine.calculateExpectedPosition(activeRoom);
-          if (expectedSec > 0.3) {
+          if (expectedSec > 1.0) {
+            // Only seek if meaningfully ahead — avoid unnecessary seek at position ~0
             await _videoController!.seekTo(Duration(milliseconds: (expectedSec * 1000).toInt()));
-          } else {
-            // Explicitly ensure video starts from the beginning (0.0s)
-            await _videoController!.seekTo(Duration.zero);
           }
           if (activeRoom.isPlaying) {
             GlobalPlaybackManager.instance.requestPlaybackAuthority(
@@ -703,6 +729,19 @@ class WatchPartyProvider extends ChangeNotifier {
             );
             await _videoController!.play();
           }
+
+          // Start sync heartbeat AFTER initial seek/play so it doesn't race initialization
+          _syncEngine.markLocalAction();
+          _syncEngine.startHeartbeat(
+            getController: () => _videoController!,
+            getRoom: () => _currentRoom ?? activeRoom,
+            onSyncLog: (status) {
+              if (_syncStatusText != status) {
+                _syncStatusText = status;
+                _safeNotifyListeners();
+              }
+            },
+          );
         } else {
           _isVideoError = true;
           _videoErrorMessage = "Could not load video stream. Tap below to retry.";
@@ -769,8 +808,15 @@ class WatchPartyProvider extends ChangeNotifier {
       }
 
       // 1. If stream URL changed or newly arrived, reload player
-      if ((updatedRoom.playableUrl != oldPlayable || (!_isVideoInitialized && !_isInitializingVideo)) && updatedRoom.playableUrl.isNotEmpty) {
-        initVideoPlayer(forceReload: true);
+      // Guard: Don't trigger if already initializing OR if URL is same as what we're currently loading
+      final urlActuallyChanged = updatedRoom.playableUrl.isNotEmpty &&
+          updatedRoom.playableUrl != oldPlayable &&
+          updatedRoom.playableUrl != _loadedStreamUrl;
+      final needsFirstLoad = !_isVideoInitialized && !_isInitializingVideo &&
+          updatedRoom.playableUrl.isNotEmpty;
+
+      if ((urlActuallyChanged || needsFirstLoad) && !_isInitializingVideo) {
+        initVideoPlayer(forceReload: urlActuallyChanged);
         notifyListeners();
         return;
       }
@@ -951,11 +997,20 @@ class WatchPartyProvider extends ChangeNotifier {
     final bool newPlayState = !controller.value.isPlaying;
     final double currentSec = controller.value.position.inMilliseconds / 1000.0;
 
+    _syncEngine.markLocalAction();
+    _currentRoom = _currentRoom!.copyWith(
+      isPlaying: newPlayState,
+      currentPositionSeconds: currentSec,
+      lastActionTimestamp: DateTime.now().millisecondsSinceEpoch,
+      lastUpdatedBy: _currentUser!.uid,
+    );
+
     if (newPlayState) {
       controller.play();
     } else {
       controller.pause();
     }
+    notifyListeners();
 
     await _partyService.updatePlaybackState(
       roomId: _currentRoom!.roomId,
@@ -970,8 +1025,17 @@ class WatchPartyProvider extends ChangeNotifier {
     if (_currentRoom == null || _currentUser == null) return;
     if (!canControlPlayback) return;
 
-    await controller.seekTo(target);
     final double targetSec = target.inMilliseconds / 1000.0;
+    _syncEngine.markLocalAction();
+    _currentRoom = _currentRoom!.copyWith(
+      isPlaying: controller.value.isPlaying,
+      currentPositionSeconds: targetSec,
+      lastActionTimestamp: DateTime.now().millisecondsSinceEpoch,
+      lastUpdatedBy: _currentUser!.uid,
+    );
+
+    await controller.seekTo(target);
+    notifyListeners();
 
     await _partyService.updatePlaybackState(
       roomId: _currentRoom!.roomId,

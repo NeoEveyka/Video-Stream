@@ -3,11 +3,11 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
 
-import 'package:cached_network_image/cached_network_image.dart';
-
 import '../../../../models/desi49_model.dart';
 
 import '../../../../services/desi49_service.dart';
+
+import '../../../../widgets/fast_network_image.dart';
 
 import '../desi49_detail_screen.dart';
 
@@ -75,8 +75,6 @@ class _Desi49VideoCardState extends State<Desi49VideoCard> {
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final cardBg = isDark ? const Color(0xFF141422) : Colors.white;
-
     final borderColor = isDark
 
         ? Colors.white.withValues(alpha: _isHovered ? 0.25 : 0.07)
@@ -103,13 +101,29 @@ class _Desi49VideoCardState extends State<Desi49VideoCard> {
 
         decoration: BoxDecoration(
 
-          color: cardBg,
+          gradient: LinearGradient(
+
+            colors: isDark
+
+                ? [const Color(0xFF1A1B2E).withValues(alpha: 0.94), const Color(0xFF11121E).withValues(alpha: 0.96)]
+
+                : [Colors.white.withValues(alpha: 0.96), const Color(0xFFF8FAFC).withValues(alpha: 0.98)],
+
+            begin: Alignment.topLeft,
+
+            end: Alignment.bottomRight,
+
+          ),
 
           borderRadius: BorderRadius.circular(16),
 
           border: Border.all(
 
-            color: _isHovered ? brandPrimary.withValues(alpha: 0.6) : borderColor,
+            color: _isHovered
+
+                ? brandPrimary.withValues(alpha: 0.65)
+
+                : (isDark ? Colors.white.withValues(alpha: 0.13) : borderColor),
 
             width: _isHovered ? 1.5 : 1.0,
 
@@ -429,75 +443,19 @@ class _Desi49VideoCardState extends State<Desi49VideoCard> {
 
         children: [
 
-          // Background Image with Caching
+          // Background Image with Ambient Blur Border & Full Uncropped View
 
           widget.video.posterUrl.isNotEmpty
 
-              ? CachedNetworkImage(
+              ? FastNetworkImage(
 
                   imageUrl: widget.video.posterUrl,
 
-                  fit: BoxFit.cover,
+                  fit: BoxFit.contain,
 
-                  memCacheWidth: 400,
+                  showFullWithBlur: true,
 
-                  maxWidthDiskCache: 720,
-
-                  maxHeightDiskCache: 720,
-
-                  filterQuality: FilterQuality.low,
-
-                  httpHeaders: const {
-
-                    'User-Agent':
-
-                        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-
-                    'Referer': 'https://www.desi49.nl/',
-
-                  },
-
-                  placeholder: (context, url) => Container(
-
-                    color: const Color(0xFF1A1A28),
-
-                    child: Center(
-
-                      child: SizedBox(
-
-                        width: 22,
-
-                        height: 22,
-
-                        child: CircularProgressIndicator(
-
-                          strokeWidth: 2,
-
-                          color: brandPrimary.withValues(alpha: 0.7),
-
-                        ),
-
-                      ),
-
-                    ),
-
-                  ),
-
-                  errorWidget: (context, url, error) => Container(
-
-                    color: const Color(0xFF1A1A28),
-
-                    child: const Icon(
-
-                      Icons.play_circle_outline_rounded,
-
-                      size: 38,
-
-                      color: Colors.white24,
-
-                    ),
-
-                  ),
+                  memCacheWidth: 480,
 
                 )
 

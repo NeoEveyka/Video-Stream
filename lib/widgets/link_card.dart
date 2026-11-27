@@ -426,10 +426,23 @@ class _LinkCardState extends State<LinkCard> {
         ? link.videoUploadDate!.trim()
         : _formatCardDate(link.createdAt);
 
+    final isDarkCard = !theme.isLightTheme;
     final cardContent = Container(
       margin: EdgeInsets.only(bottom: inGrid ? 0 : 16),
       decoration: BoxDecoration(
-        color: theme.cardBgColor,
+        gradient: LinearGradient(
+          colors: isDarkCard
+              ? [
+                  theme.cardBgColor.withValues(alpha: 0.94),
+                  const Color(0xFF111320).withValues(alpha: 0.96),
+                ]
+              : [
+                  Colors.white.withValues(alpha: 0.96),
+                  const Color(0xFFF8FAFC).withValues(alpha: 0.98),
+                ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: _isHovered
@@ -438,8 +451,10 @@ class _LinkCardState extends State<LinkCard> {
                     ? Colors.amber.withValues(alpha: 0.6)
                     : isDemo
                     ? AppColors.successGreen.withValues(alpha: 0.6)
-                    : theme.glassBorderColor.withValues(alpha: 0.55)),
-          width: _isHovered ? 1.5 : 1,
+                    : (isDarkCard
+                        ? Colors.white.withValues(alpha: 0.13)
+                        : theme.glassBorderColor.withValues(alpha: 0.75))),
+          width: _isHovered ? 1.5 : 1.0,
         ),
         boxShadow: [
           if (_isHovered)

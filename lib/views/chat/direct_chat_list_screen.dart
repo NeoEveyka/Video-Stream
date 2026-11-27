@@ -916,7 +916,9 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.only(bottom: 24),
+              padding: EdgeInsets.only(
+                bottom: isDesktop ? 24 : (84 + MediaQuery.paddingOf(context).bottom),
+              ),
               sliver: SliverList(
                 delegate: SliverChildBuilderDelegate(
                   (context, index) {

@@ -22,6 +22,12 @@ const (
 	tpUserAgent      = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 )
 
+var (
+	tpBuildIDRe  = regexp.MustCompile(`"buildId":"([^"]+)"`)
+	tpNextDataRe = regexp.MustCompile(`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
+	tpDurationRe = regexp.MustCompile(`PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?`)
+)
+
 var tpBuildIDCandidates = []string{
 	"VT4CjFkjZLssEqZERq6H8",
 	"5bD3UrB-aXMHtECBd6fH7",
@@ -105,7 +111,7 @@ func (h *TikPornHandler) refreshBuildID(ctx context.Context) string {
 
 	for _, targetURL := range []string{"https://tik.porn/", "https://tik.porn/search"} {
 		if resp, code, err := h.client.FastGet(ctx, targetURL, headers, 2*1024*1024); err == nil && code < 400 {
-			match := regexp.MustCompile(`"buildId":"([^"]+)"`).FindStringSubmatch(string(resp))
+			match := tpBuildIDRe.FindStringSubmatch(string(resp))
 			if len(match) >= 2 && match[1] != "" {
 				h.mu.Lock()
 				h.buildID = match[1]
@@ -249,7 +255,7 @@ func (h *TikPornHandler) ServeFeed(w http.ResponseWriter, r *http.Request) {
 			"Accept":     "text/html,application/xhtml+xml,application/json,*/*",
 		}
 		if homeBytes, code, hErr := h.client.FastGet(ctx, "https://tik.porn/", homeHeaders, 4*1024*1024); hErr == nil && code < 400 {
-			scriptRe := regexp.MustCompile(`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
+			scriptRe := tpNextDataRe
 			if m := scriptRe.FindStringSubmatch(string(homeBytes)); len(m) >= 2 {
 				var homeRoot map[string]interface{}
 				if json.Unmarshal([]byte(m[1]), &homeRoot) == nil {
@@ -427,8 +433,7 @@ func detectImageContentType(rawURL string) string {
 }
 
 func parseISO8601Duration(d string) int {
-	re := regexp.MustCompile(`PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?`)
-	m := re.FindStringSubmatch(d)
+	m := tpDurationRe.FindStringSubmatch(d)
 	if len(m) == 4 {
 		h, _ := strconv.Atoi(m[1])
 		mins, _ := strconv.Atoi(m[2])
@@ -469,7 +474,7 @@ func (h *TikPornHandler) ServeModels(w http.ResponseWriter, r *http.Request) {
 
 	// 1. Fetch homepage to get live top models with verified avatars
 	if homeBytes, code, hErr := h.client.FastGet(ctx, "https://tik.porn/", headers, 4*1024*1024); hErr == nil && code < 400 {
-		scriptRe := regexp.MustCompile(`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
+		scriptRe := tpNextDataRe
 		if m := scriptRe.FindStringSubmatch(string(homeBytes)); len(m) >= 2 {
 			var homeRoot map[string]interface{}
 			if json.Unmarshal([]byte(m[1]), &homeRoot) == nil {
@@ -518,7 +523,7 @@ func (h *TikPornHandler) ServeModels(w http.ResponseWriter, r *http.Request) {
 
 	// 2. Fetch full directory of models from https://tik.porn/models (286 models)
 	if modelsHtml, code, mErr := h.client.FastGet(ctx, "https://tik.porn/models", headers, 4*1024*1024); mErr == nil && code < 400 {
-		scriptRe := regexp.MustCompile(`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
+		scriptRe := tpNextDataRe
 		if m := scriptRe.FindStringSubmatch(string(modelsHtml)); len(m) >= 2 {
 			var modelsRoot map[string]interface{}
 			if json.Unmarshal([]byte(m[1]), &modelsRoot) == nil {
@@ -754,7 +759,7 @@ func (h *TikPornHandler) fetchProfileJSON(ctx context.Context, slug, buildID str
 		"Accept":     "text/html,application/xhtml+xml,application/json,*/*",
 	}
 	if htmlBytes, code, err := h.client.FastGet(ctx, profilePageURL, headers, 4*1024*1024); err == nil && code < 400 {
-		scriptRe := regexp.MustCompile(`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
+		scriptRe := tpNextDataRe
 		if m := scriptRe.FindStringSubmatch(string(htmlBytes)); len(m) >= 2 {
 			var root map[string]interface{}
 			if json.Unmarshal([]byte(m[1]), &root) == nil {
@@ -887,7 +892,7 @@ func (h *TikPornHandler) ServeTrends(w http.ResponseWriter, r *http.Request) {
 
 	// 1. Fetch live trends from homepage SSR data (monthTopSearches & relatedSearches)
 	if homeBytes, code, hErr := h.client.FastGet(ctx, "https://tik.porn/", headers, 4*1024*1024); hErr == nil && code < 400 {
-		scriptRe := regexp.MustCompile(`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
+		scriptRe := tpNextDataRe
 		if m := scriptRe.FindStringSubmatch(string(homeBytes)); len(m) >= 2 {
 			var homeRoot map[string]interface{}
 			if json.Unmarshal([]byte(m[1]), &homeRoot) == nil {

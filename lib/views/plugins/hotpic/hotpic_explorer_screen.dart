@@ -20,7 +20,9 @@ import 'hotpic_user_videos_screen.dart';
 
 /// Systematic, responsive Explorer & Browser Screen for HotPic.cc
 class HotPicExplorerScreen extends StatefulWidget {
-  const HotPicExplorerScreen({super.key});
+  final String? initialSearchQuery;
+
+  const HotPicExplorerScreen({super.key, this.initialSearchQuery});
 
   @override
   State<HotPicExplorerScreen> createState() => _HotPicExplorerScreenState();
@@ -34,8 +36,10 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
   List<HotPicUserFolder> _cachedUserFolders = [];
   bool _isLoading = true;
   bool _isLoadingMore = false;
+  bool _hasMore = true;
   int _currentPage = 1;
   String _selectedCategory = 'All Albums';
+  String _albumTypeFilter = 'all'; // 'all', 'albums', 'videos'
   String _lastSearchQuery = '';
   bool _isSearching = false;
   bool _isSearchLoading = false;
@@ -73,8 +77,15 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
   @override
   void initState() {
     super.initState();
-    _fetchAlbums();
     _scrollController.addListener(_onScroll);
+    final initQuery = widget.initialSearchQuery?.trim() ?? '';
+    if (initQuery.isNotEmpty) {
+      _isSearching = true;
+      _searchController.text = initQuery;
+      _executeSearch(initQuery);
+    } else {
+      _fetchAlbums();
+    }
   }
 
   @override
@@ -87,39 +98,91 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
   }
 
   void _onScroll() {
+    if (!_scrollController.hasClients) return;
     if (_scrollController.position.pixels >=
-            _scrollController.position.maxScrollExtent - 400 &&
+            _scrollController.position.maxScrollExtent - 500 &&
         !_isLoading &&
         !_isLoadingMore &&
-        !_isSearchLoading) {
+        !_isSearchLoading &&
+        _hasMore) {
       _loadMore();
     }
+  }
+
+  /// If current results don't fill the viewport (e.g. tablet/desktop or filtered view),
+  /// automatically fetch the next page so scrolling remains seamless.
+  void _checkAndAutoLoadMoreIfViewportNotFull() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_scrollController.hasClients ||
+          _isLoading ||
+          _isLoadingMore ||
+          _isSearchLoading ||
+          !_hasMore) {
+        return;
+      }
+      if (_scrollController.position.maxScrollExtent <= 120) {
+        _loadMore();
+      }
+    });
+  }
+
+  List<HotPicAlbumItem> get _displayedAlbums {
+    if (_albumTypeFilter == 'albums') {
+      return _albums
+          .where((a) => a.url.contains('/album/') || a.photosCount > 0)
+          .toList();
+    }
+    if (_albumTypeFilter == 'videos') {
+      return _albums
+          .where(
+            (a) =>
+                a.hasVideo ||
+                a.videosCount > 0 ||
+                a.videoUrl.isNotEmpty ||
+                a.url.contains('/video/'),
+          )
+          .toList();
+    }
+    return _albums;
   }
 
   Future<void> _fetchAlbums({bool refresh = false}) async {
     if (refresh) {
       _currentPage = 1;
+      _hasMore = true;
     }
 
-    setState(() => _isLoading = true);
+    final reqQuery = _lastSearchQuery;
+    final reqCategory = _selectedCategory;
+    final reqSearchId = _searchRequestId;
+
+    setState(() {
+      _isLoading = true;
+      if (refresh) _hasMore = true;
+    });
 
     try {
       List<HotPicAlbumItem> results;
-      if (_lastSearchQuery.isNotEmpty) {
+      if (reqQuery.isNotEmpty) {
         results = await HotPicService.instance.searchAlbums(
-          _lastSearchQuery,
+          reqQuery,
           page: _currentPage,
         );
       } else {
         results = await HotPicService.instance.fetchAlbums(
           page: _currentPage,
-          category: _selectedCategory,
+          category: reqCategory,
         );
       }
 
-      if (mounted) {
+      if (mounted &&
+          reqSearchId == _searchRequestId &&
+          reqQuery == _lastSearchQuery &&
+          reqCategory == _selectedCategory) {
         setState(() {
           _albums = results;
+          _hasMore = results.isNotEmpty;
           if (_selectedCategory == 'Videos Only') {
             _cachedUserFolders = HotPicService.instance.groupVideosIntoUserFolders(results);
           }
@@ -143,6 +206,8 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
               });
             }
           }).catchError((_) {});
+        } else {
+          _checkAndAutoLoadMoreIfViewportNotFull();
         }
       }
     } catch (e) {
@@ -157,39 +222,64 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
   }
 
   Future<void> _loadMore() async {
-    if (_isLoadingMore) return;
+    if (_isLoadingMore || !_hasMore) return;
+
+    final reqQuery = _lastSearchQuery;
+    final reqCategory = _selectedCategory;
+    final reqSearchId = _searchRequestId;
+    final nextPage = _currentPage + 1;
+
     setState(() => _isLoadingMore = true);
-    _currentPage++;
 
     try {
       List<HotPicAlbumItem> nextItems;
-      if (_lastSearchQuery.isNotEmpty) {
+      if (reqQuery.isNotEmpty) {
         nextItems = await HotPicService.instance.searchAlbums(
-          _lastSearchQuery,
-          page: _currentPage,
+          reqQuery,
+          page: nextPage,
         );
       } else {
         nextItems = await HotPicService.instance.fetchAlbums(
-          page: _currentPage,
-          category: _selectedCategory,
+          page: nextPage,
+          category: reqCategory,
         );
       }
 
-      if (mounted) {
-        setState(() {
-          // Deduplicate by ID
+      if (!mounted ||
+          reqSearchId != _searchRequestId ||
+          reqQuery != _lastSearchQuery ||
+          reqCategory != _selectedCategory) {
+        if (mounted) setState(() => _isLoadingMore = false);
+        return;
+      }
+
+      setState(() {
+        if (nextItems.isEmpty) {
+          _hasMore = false;
+        } else {
           final existingIds = _albums.map((a) => a.id).toSet();
+          int addedCount = 0;
           for (final it in nextItems) {
             if (!existingIds.contains(it.id)) {
               _albums.add(it);
               existingIds.add(it.id);
+              addedCount++;
             }
+          }
+          if (addedCount == 0) {
+            _hasMore = false;
+          } else {
+            _currentPage = nextPage;
           }
           if (_selectedCategory == 'Videos Only') {
             _cachedUserFolders = HotPicService.instance.groupVideosIntoUserFolders(_albums);
           }
-          _isLoadingMore = false;
-        });
+        }
+        _isLoadingMore = false;
+      });
+
+      if (_hasMore && _displayedAlbums.length < _albums.length) {
+        _checkAndAutoLoadMoreIfViewportNotFull();
       }
     } catch (e) {
       debugPrint("HotPicExplorer loadMore error: $e");
@@ -229,8 +319,12 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
     setState(() {
       _lastSearchQuery = query;
       _currentPage = 1;
+      _hasMore = true;
+      _isLoadingMore = false;
       _isSearchLoading = true;
-      if (_albums.isEmpty) _isLoading = true;
+      _isLoading = true;
+      _albums = [];
+      _cachedUserFolders = [];
     });
 
     try {
@@ -238,6 +332,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
       if (!mounted || searchId != _searchRequestId) return;
       setState(() {
         _albums = results;
+        _hasMore = results.isNotEmpty;
         if (_selectedCategory == 'Videos Only') {
           _cachedUserFolders = HotPicService.instance.groupVideosIntoUserFolders(results);
         }
@@ -251,6 +346,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
           curve: Curves.easeOut,
         );
       }
+      _checkAndAutoLoadMoreIfViewportNotFull();
     } catch (e) {
       debugPrint("HotPic search error: $e");
       if (mounted && searchId == _searchRequestId) {
@@ -279,7 +375,11 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
     setState(() {
       _lastSearchQuery = '';
       _currentPage = 1;
+      _hasMore = true;
       _isSearchLoading = false;
+      _isLoading = true;
+      _albums = [];
+      _cachedUserFolders = [];
     });
     _fetchAlbums(refresh: true);
   }
@@ -297,6 +397,21 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
     });
     if (hadSearch) {
       _fetchAlbums(refresh: true);
+    }
+  }
+
+  final Set<String> _savingAlbumIds = {};
+  final Set<String> _savedAlbumIds = {};
+
+  Future<void> _saveAlbumDirect(HotPicAlbumItem album) async {
+    if (_savingAlbumIds.contains(album.id)) return;
+    setState(() => _savingAlbumIds.add(album.id));
+    final ok = await HotPicService.instance.saveAlbumDirectly(context, album);
+    if (mounted) {
+      setState(() {
+        _savingAlbumIds.remove(album.id);
+        if (ok) _savedAlbumIds.add(album.id);
+      });
     }
   }
 
@@ -391,7 +506,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
 
   PreferredSizeWidget _buildScreenAppBar(bool isDark) {
     return PreferredSize(
-      preferredSize: const Size.fromHeight(62),
+      preferredSize: const Size.fromHeight(50),
       child: Container(
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF141420) : Colors.white,
@@ -400,16 +515,16 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
               color: isDark
                   ? Colors.white.withValues(alpha: 0.08)
                   : AppColors.glassBorder.withValues(alpha: 0.6),
-              width: 1,
+              width: 0.9,
             ),
           ),
         ),
         child: SafeArea(
           bottom: false,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
+              duration: const Duration(milliseconds: 200),
               transitionBuilder: (Widget child, Animation<double> animation) {
                 return FadeTransition(
                   opacity: animation,
@@ -427,12 +542,12 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                         children: [
                           Expanded(
                             child: Container(
-                              height: 38,
+                              height: 35,
                               decoration: BoxDecoration(
                                 color: isDark
                                     ? const Color(0xFF1E293B)
                                     : const Color(0xFFF1F5F9),
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
                                   color: isDark
                                       ? const Color(0xFF334155)
@@ -446,7 +561,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                                   const Icon(
                                     Icons.search_rounded,
                                     color: Color(0xFFFF1744),
-                                    size: 19,
+                                    size: 17,
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
@@ -457,20 +572,20 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                                       onSubmitted: (val) => _handleSearch(val),
                                       style: TextStyle(
                                         color: isDark ? Colors.white : AppColors.textPrimary,
-                                        fontSize: 13.5,
+                                        fontSize: 13,
                                         fontWeight: FontWeight.w500,
                                       ),
                                       decoration: InputDecoration(
                                         hintText: "Search albums, models, topics...",
                                         hintStyle: TextStyle(
                                           color: isDark ? Colors.white38 : AppColors.textMuted,
-                                          fontSize: 13,
+                                          fontSize: 12.5,
                                         ),
                                         border: InputBorder.none,
                                         enabledBorder: InputBorder.none,
                                         focusedBorder: InputBorder.none,
                                         isDense: true,
-                                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                                        contentPadding: const EdgeInsets.symmetric(vertical: 6),
                                       ),
                                     ),
                                   ),
@@ -478,8 +593,8 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                                     const Padding(
                                       padding: EdgeInsets.symmetric(horizontal: 4),
                                       child: SizedBox(
-                                        width: 14,
-                                        height: 14,
+                                        width: 13,
+                                        height: 13,
                                         child: CircularProgressIndicator(
                                           strokeWidth: 2,
                                           color: Color(0xFFFF1744),
@@ -497,7 +612,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                                         child: Icon(
                                           Icons.close_rounded,
                                           color: isDark ? Colors.white60 : Colors.black45,
-                                          size: 16,
+                                          size: 15,
                                         ),
                                       ),
                                     ),
@@ -509,12 +624,12 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                           GestureDetector(
                             onTap: _closeSearch,
                             child: const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                               child: Text(
                                 "Cancel",
                                 style: TextStyle(
                                   color: Color(0xFFFF1744),
-                                  fontSize: 13,
+                                  fontSize: 12.5,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -527,54 +642,26 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                       key: const ValueKey('hotpic_header_normal'),
                       child: Row(
                         children: [
-                          if (Navigator.canPop(context)) ...[
-                            IconButton(
-                              icon: Icon(
-                                Icons.arrow_back_ios_new_rounded,
-                                color: isDark ? Colors.white : Colors.black87,
-                                size: 20,
-                              ),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
-                              onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
-                            ),
-                            const SizedBox(width: 10),
-                          ],
-                          // HotPic Fire Brand Badge with Radiant Glow
+                          // Slim HotPic Fire Brand Badge
                           Container(
-                            width: 38,
-                            height: 38,
+                            width: 32,
+                            height: 32,
                             decoration: BoxDecoration(
                               gradient: const LinearGradient(
                                 colors: [Color(0xFFFF1744), Color(0xFFFF5252)],
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
                               ),
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(10),
                               border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.35),
-                                width: 1.2,
+                                color: Colors.white.withValues(alpha: 0.30),
+                                width: 1.0,
                               ),
                               boxShadow: [
-                                // 1. Omnidirectional Radiant Side Glow
                                 BoxShadow(
-                                  color: const Color(0xFFFF1744).withValues(alpha: 0.50),
-                                  blurRadius: 14,
-                                  spreadRadius: 1.2,
-                                ),
-                                // 2. Wide Soft Ambient Aura
-                                BoxShadow(
-                                  color: const Color(0xFFFF5252).withValues(alpha: 0.28),
-                                  blurRadius: 20,
-                                  spreadRadius: 0.5,
-                                ),
-                                // 3. Crisp Grounding Shadow
-                                BoxShadow(
-                                  color: isDark
-                                      ? Colors.black.withValues(alpha: 0.40)
-                                      : const Color(0xFFFF1744).withValues(alpha: 0.20),
+                                  color: const Color(0xFFFF1744).withValues(alpha: 0.35),
                                   blurRadius: 8,
-                                  offset: const Offset(0, 3),
+                                  offset: const Offset(0, 2),
                                 ),
                               ],
                             ),
@@ -582,61 +669,65 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                               child: Icon(
                                 Icons.local_fire_department_rounded,
                                 color: Colors.white,
-                                size: 21,
+                                size: 18,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 11),
+                          const SizedBox(width: 10),
 
-                          // Title & Live Status
+                          // Compact Title & Live Pill
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.center,
+                            child: Row(
                               children: [
                                 Text(
-                                  "HotPic Explorer",
+                                  "HotPic",
                                   style: TextStyle(
                                     color: isDark ? Colors.white : AppColors.textPrimary,
                                     fontWeight: FontWeight.w800,
-                                    fontSize: 17,
+                                    fontSize: 16.5,
                                     letterSpacing: -0.4,
                                   ),
                                 ),
-                                const SizedBox(height: 2),
-                                Row(
-                                  children: [
-                                    Container(
-                                      width: 6,
-                                      height: 6,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: const Color(0xFF10B981),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: const Color(0xFF10B981).withValues(alpha: 0.6),
-                                            blurRadius: 4,
-                                          ),
-                                        ],
-                                      ),
+                                const SizedBox(width: 7),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: const Color(0xFF10B981).withValues(alpha: 0.35),
+                                      width: 0.7,
                                     ),
-                                    const SizedBox(width: 5),
-                                    const Text(
-                                      "Live Catalog & Streams",
-                                      style: TextStyle(
-                                        color: Color(0xFF10B981),
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 0.2,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 5,
+                                        height: 5,
+                                        decoration: const BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: Color(0xFF10B981),
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 4),
+                                      const Text(
+                                        "LIVE",
+                                        style: TextStyle(
+                                          color: Color(0xFF10B981),
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.4,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
                           ),
 
-                          // Search Button (Smooth header expanding trigger)
+                          // Slim Search Button
                           AnimatedPressable(
                             scaleFactor: 0.90,
                             onTap: () {
@@ -644,13 +735,13 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                               setState(() => _isSearching = true);
                             },
                             child: Container(
-                              width: 38,
-                              height: 38,
+                              width: 34,
+                              height: 34,
                               decoration: BoxDecoration(
                                 color: isDark
                                     ? const Color(0xFF1E293B)
                                     : const Color(0xFFF1F5F9),
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
                                   color: isDark
                                       ? const Color(0xFF334155)
@@ -661,35 +752,38 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                               child: Center(
                                 child: Icon(
                                   Icons.search_rounded,
-                                  size: 19,
+                                  size: 17,
                                   color: isDark ? Colors.white : AppColors.textPrimary,
                                 ),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 7),
 
-                          // Refresh Action Button with Smooth Animated Rotation
+                          // Slim Refresh Button
                           AnimatedPressable(
                             scaleFactor: 0.90,
                             onTap: () {
                               HapticFeedback.selectionClick();
                               setState(() {
                                 _refreshTurns += 1.0;
+                                _isLoading = true;
+                                _albums = [];
+                                _cachedUserFolders = [];
                               });
                               _fetchAlbums(refresh: true);
                             },
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 200),
-                              width: 38,
-                              height: 38,
+                              width: 34,
+                              height: 34,
                               decoration: BoxDecoration(
                                 color: _isLoading
                                     ? const Color(0xFFFF1744).withValues(alpha: 0.12)
                                     : (isDark
                                         ? const Color(0xFF1E293B)
                                         : const Color(0xFFF1F5F9)),
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
                                   color: _isLoading
                                       ? const Color(0xFFFF1744).withValues(alpha: 0.45)
@@ -698,14 +792,6 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                                           : const Color(0xFFE2E8F0)),
                                   width: 1.0,
                                 ),
-                                boxShadow: _isLoading
-                                    ? [
-                                        BoxShadow(
-                                          color: const Color(0xFFFF1744).withValues(alpha: 0.25),
-                                          blurRadius: 6,
-                                        ),
-                                      ]
-                                    : null,
                               ),
                               child: Center(
                                 child: AnimatedRotation(
@@ -714,7 +800,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                                   curve: Curves.easeOutCubic,
                                   child: Icon(
                                     Icons.refresh_rounded,
-                                    size: 19,
+                                    size: 17,
                                     color: _isLoading
                                         ? const Color(0xFFFF1744)
                                         : (isDark ? Colors.white : AppColors.textPrimary),
@@ -776,8 +862,13 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
             setState(() {
               _selectedCategory = cat;
               _currentPage = 1;
+              _hasMore = true;
+              _isLoadingMore = false;
+              _isLoading = true;
+              _albums = [];
+              _cachedUserFolders = [];
             });
-            _fetchAlbums();
+            _fetchAlbums(refresh: true);
           }
         },
         child: AnimatedContainer(
@@ -1086,54 +1177,62 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
   }
 
   Widget _buildSearchSummaryBar(bool isDark) {
+    final displayedCount = _displayedAlbums.length;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              if (_isSearchLoading)
-                const Padding(
-                  padding: EdgeInsets.only(right: 7),
-                  child: SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Color(0xFFFF1744),
+          Expanded(
+            child: Row(
+              children: [
+                if (_isSearchLoading)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 7),
+                    child: SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Color(0xFFFF1744),
+                      ),
+                    ),
+                  )
+                else
+                  const Icon(Icons.search_rounded, size: 14, color: Color(0xFFFF1744)),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    "Results for '$_lastSearchQuery'",
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isDark ? Colors.white : AppColors.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                )
-              else
-                const Icon(Icons.search_rounded, size: 14, color: Color(0xFFFF1744)),
-              const SizedBox(width: 6),
-              Text(
-                "Results for '$_lastSearchQuery'",
-                style: TextStyle(
-                  color: isDark ? Colors.white : AppColors.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
                 ),
-              ),
-              const SizedBox(width: 7),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFF1744).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  "${_albums.length} found",
-                  style: const TextStyle(
-                    color: Color(0xFFFF1744),
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.bold,
+                const SizedBox(width: 7),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFF1744).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    "$displayedCount found • P$_currentPage",
+                    style: const TextStyle(
+                      color: Color(0xFFFF1744),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+          const SizedBox(width: 8),
           TextButton.icon(
             onPressed: _clearSearch,
             style: TextButton.styleFrom(
@@ -1152,6 +1251,94 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildAlbumTypeFilterBar(bool isDark) {
+    final albumCount = _albums
+        .where((a) => a.url.contains('/album/') || a.photosCount > 0)
+        .length;
+    final videoCount = _albums
+        .where(
+          (a) =>
+              a.hasVideo ||
+              a.videosCount > 0 ||
+              a.videoUrl.isNotEmpty ||
+              a.url.contains('/video/'),
+        )
+        .length;
+
+    Widget buildChip(String key, String label, IconData icon, int count) {
+      final isSelected = _albumTypeFilter == key;
+      return GestureDetector(
+        onTap: () {
+          if (_albumTypeFilter != key) {
+            HapticFeedback.selectionClick();
+            setState(() => _albumTypeFilter = key);
+            _checkAndAutoLoadMoreIfViewportNotFull();
+          }
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? const Color(0xFFFF1744)
+                : (isDark
+                    ? Colors.white.withValues(alpha: 0.06)
+                    : Colors.black.withValues(alpha: 0.04)),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isSelected
+                  ? const Color(0xFFFF5252)
+                  : (isDark
+                      ? Colors.white.withValues(alpha: 0.12)
+                      : AppColors.glassBorder),
+              width: 0.8,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 12,
+                color: isSelected
+                    ? Colors.white
+                    : (isDark ? Colors.white70 : AppColors.textSecondary),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                "$label ($count)",
+                style: TextStyle(
+                  color: isSelected
+                      ? Colors.white
+                      : (isDark ? Colors.white : AppColors.textPrimary),
+                  fontSize: 11,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        child: Row(
+          children: [
+            buildChip('all', 'All', Icons.apps_rounded, _albums.length),
+            const SizedBox(width: 8),
+            buildChip('albums', 'Albums', Icons.photo_library_rounded, albumCount),
+            const SizedBox(width: 8),
+            buildChip('videos', 'With Videos', Icons.play_circle_fill_rounded, videoCount),
+          ],
+        ),
       ),
     );
   }
@@ -1275,10 +1462,11 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
           color: const Color(0xFFFF1744),
           backgroundColor: isDark ? AppColors.surface : Colors.white,
           onRefresh: () => _fetchAlbums(refresh: true),
-          child: CustomScrollView(
-            controller: _scrollController,
-            cacheExtent: 1000.0,
-            physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          child: ShimmerScope(
+            child: CustomScrollView(
+              controller: _scrollController,
+              cacheExtent: 1000.0,
+              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
             slivers: [
                 // ── 1. Systematic Category Bar or Quick Suggestions Bar ──
                 if (_isSearching)
@@ -1296,6 +1484,15 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                       ? _buildSearchSummaryBar(isDark)
                       : _buildSummaryBar(isDark),
                 ),
+
+                // ── 3b. Systematic Album Type Filter Bar ──────────────────
+                if (_albums.isNotEmpty &&
+                    !(_selectedCategory == 'Videos Only' &&
+                        _isVideoFolderMode &&
+                        _lastSearchQuery.isEmpty))
+                  SliverToBoxAdapter(
+                    child: _buildAlbumTypeFilterBar(isDark),
+                  ),
 
                 // ── 4. Responsive Album Grid or Skeleton ──
                 if ((_isLoading || _isSearchLoading) && _albums.isEmpty)
@@ -1392,15 +1589,64 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                 else
                   _buildAlbumGrid(isDark),
 
-                // Loading more footer
+                // Loading more / End of results footer
                 if (_isLoadingMore)
-                  const SliverToBoxAdapter(
+                  SliverToBoxAdapter(
                     child: Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
+                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              color: Color(0xFFFF1744),
+                              strokeWidth: 2.2,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            _lastSearchQuery.isNotEmpty
+                                ? "Loading search page ${_currentPage + 1}..."
+                                : "Loading page ${_currentPage + 1}...",
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (!_hasMore && _albums.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
                       child: Center(
-                        child: CircularProgressIndicator(
-                          color: Color(0xFFFF1744),
-                          strokeWidth: 2.5,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.05)
+                                : Colors.black.withValues(alpha: 0.04),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.1)
+                                  : AppColors.glassBorder,
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Text(
+                            "End of results • ${_albums.length} items loaded",
+                            style: TextStyle(
+                              color: AppColors.textMuted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -1408,6 +1654,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
 
                 const SliverToBoxAdapter(child: SizedBox(height: 36)),
               ],
+            ),
             ),
           ),
         ),
@@ -1417,6 +1664,48 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
 }
 
   Widget _buildAlbumGrid(bool isDark) {
+    final displayed = _displayedAlbums;
+    if (displayed.isEmpty) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.filter_list_off_rounded,
+                  size: 40,
+                  color: AppColors.textMuted,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  "No items match this filter",
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextButton(
+                  onPressed: () => setState(() => _albumTypeFilter = 'all'),
+                  child: const Text(
+                    "Show All Items",
+                    style: TextStyle(
+                      color: Color(0xFFFF1744),
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     final screenWidth = MediaQuery.of(context).size.width;
     int crossAxisCount = 2;
     if (screenWidth >= 1200) {
@@ -1438,12 +1727,12 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
         ),
         delegate: SliverChildBuilderDelegate(
           (context, index) {
-            final album = _albums[index];
+            final album = displayed[index];
             return RepaintBoundary(
               child: _buildAlbumCard(album, isDark),
             );
           },
-          childCount: _albums.length,
+          childCount: displayed.length,
           addAutomaticKeepAlives: false,
           addRepaintBoundaries: true,
         ),
@@ -1756,140 +2045,198 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
 
     return AnimatedPressable(
       scaleFactor: 0.96,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(14),
       onTap: () => _openAlbum(album),
       onLongPress: () => _openAlbumDetail(album),
       child: Container(
         decoration: BoxDecoration(
-          color: isDark ? AppColors.surface : AppColors.cardBg,
-          borderRadius: BorderRadius.circular(16),
+          gradient: LinearGradient(
+            colors: isDark
+                ? [const Color(0xFF1A1A2A).withValues(alpha: 0.94), const Color(0xFF12121E).withValues(alpha: 0.96)]
+                : [Colors.white.withValues(alpha: 0.96), const Color(0xFFF8FAFC).withValues(alpha: 0.98)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: isDark
-                ? Colors.white.withValues(alpha: 0.10)
-                : AppColors.glassBorder.withValues(alpha: 0.8),
+                ? Colors.white.withValues(alpha: 0.14)
+                : AppColors.glassBorder.withValues(alpha: 0.85),
             width: 1,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
+              color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.06),
               blurRadius: 8,
               offset: const Offset(0, 3),
             ),
           ],
         ),
         clipBehavior: Clip.antiAlias,
-        child: Stack(
-          fit: StackFit.expand,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Cover Image (memCacheWidth: 360 for light memory footprint & snappy scrolling)
-            FastNetworkImage(
-              imageUrl: album.coverUrl,
-              videoUrl: (album.hasVideo && album.videoUrl.isNotEmpty) ? album.videoUrl : null,
-              fit: BoxFit.cover,
-              memCacheWidth: 360,
-            ),
-
-            // Gradient scrim from bottom to top
-            Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    Colors.black.withValues(alpha: 0.92),
-                    Colors.black.withValues(alpha: 0.50),
-                    Colors.transparent,
-                    Colors.black.withValues(alpha: 0.45),
-                  ],
-                  stops: const [0.0, 0.42, 0.72, 1.0],
-                  begin: Alignment.bottomCenter,
-                  end: Alignment.topCenter,
-                ),
-              ),
-            ),
-
-            // Top Badges Row: Badges (Likes & Media Counter)
-            Positioned(
-              top: 8,
-              left: 8,
-              right: 8,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            // ── Top Media Poster Zone ──────────────────────────────────────
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  // Left Badge: Likes
-                  if (album.likes != '0' && album.likes.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.18),
-                          width: 0.7,
+                  FastNetworkImage(
+                    imageUrl: album.coverUrl,
+                    videoUrl: (album.hasVideo && album.videoUrl.isNotEmpty) ? album.videoUrl : null,
+                    fit: BoxFit.contain,
+                    showFullWithBlur: true,
+                    memCacheWidth: 360,
+                  ),
+
+                  // Subtle top/bottom vignette for badge readability
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Colors.black.withValues(alpha: 0.45),
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.25),
+                        ],
+                        stops: const [0.0, 0.35, 1.0],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                    ),
+                  ),
+
+                  // Top Badges Row: Likes & Media Counter
+                  Positioned(
+                    top: 7,
+                    left: 7,
+                    right: 7,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        if (album.likes != '0' && album.likes.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.68),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                width: 0.7,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.favorite_rounded,
+                                  size: 10,
+                                  color: Color(0xFFFF2D55),
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  album.likes,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          const SizedBox.shrink(),
+
+                        _buildMediaCountBadge(album),
+                      ],
+                    ),
+                  ),
+
+                  // Bottom-Right Quick Save Album Button
+                  Positioned(
+                    bottom: 7,
+                    right: 7,
+                    child: GestureDetector(
+                      onTap: () => _saveAlbumDirect(album),
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: _savedAlbumIds.contains(album.id)
+                              ? const Color(0xFF10B981).withValues(alpha: 0.9)
+                              : Colors.black.withValues(alpha: 0.72),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.25),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: _savingAlbumIds.contains(album.id)
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.8,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Icon(
+                                _savedAlbumIds.contains(album.id)
+                                    ? Icons.bookmark_added_rounded
+                                    : Icons.bookmark_add_outlined,
+                                size: 14,
+                                color: Colors.white,
+                              ),
+                      ),
+                    ),
+                  ),
+
+                  // Center Play Icon ONLY for standalone video posts
+                  if (isPureVideoPost)
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.black.withValues(alpha: 0.68),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.45),
+                            width: 1.2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFFFF1744).withValues(alpha: 0.4),
+                              blurRadius: 8,
+                            ),
+                          ],
+                        ),
+                        child: const Center(
+                          child: Icon(
+                            Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 22,
+                          ),
                         ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.favorite_rounded,
-                            size: 10,
-                            color: Color(0xFFFF2D55),
-                          ),
-                          const SizedBox(width: 3.5),
-                          Text(
-                            album.likes,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    const SizedBox.shrink(),
-
-                  // Right Badge: Structured Media Counter
-                  _buildMediaCountBadge(album),
+                    ),
                 ],
               ),
             ),
 
-            // Center Play Icon ONLY for standalone video posts
-            if (isPureVideoPost)
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.black.withValues(alpha: 0.65),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.45),
-                      width: 1.2,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFFFF1744).withValues(alpha: 0.4),
-                        blurRadius: 8,
-                      ),
-                    ],
-                  ),
-                  child: const Center(
-                    child: Icon(
-                      Icons.play_arrow_rounded,
-                      color: Colors.white,
-                      size: 24,
-                    ),
+            // ── Bottom Structured Metadata Footer ──────────────────────────
+            Container(
+              padding: const EdgeInsets.fromLTRB(9, 7, 9, 8),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF171724) : Colors.white,
+                border: Border(
+                  top: BorderSide(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.06)
+                        : Colors.black.withValues(alpha: 0.06),
+                    width: 0.8,
                   ),
                 ),
               ),
-
-            // Bottom Structured Info Panel
-            Positioned(
-              bottom: 8,
-              left: 8,
-              right: 8,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -1898,14 +2245,11 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                     album.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
+                    style: TextStyle(
+                      color: isDark ? Colors.white : AppColors.textPrimary,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                       height: 1.22,
-                      shadows: [
-                        Shadow(color: Colors.black, blurRadius: 4),
-                      ],
                     ),
                   ),
                   const SizedBox(height: 5),
@@ -1923,12 +2267,10 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
                               decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.65),
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.07)
+                                    : const Color(0xFFF1F5F9),
                                 borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.2),
-                                  width: 0.6,
-                                ),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -1936,7 +2278,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                                   const Icon(
                                     Icons.person_rounded,
                                     size: 9.5,
-                                    color: Color(0xFFFF5C7A),
+                                    color: Color(0xFFFF1744),
                                   ),
                                   const SizedBox(width: 3),
                                   Flexible(
@@ -1944,8 +2286,8 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                                       album.uploader,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
+                                      style: TextStyle(
+                                        color: isDark ? Colors.white70 : AppColors.textSecondary,
                                         fontSize: 9.5,
                                         fontWeight: FontWeight.w600,
                                       ),
@@ -1963,16 +2305,16 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.visibility_rounded,
                               size: 10,
-                              color: Colors.white70,
+                              color: isDark ? Colors.white54 : AppColors.textMuted,
                             ),
                             const SizedBox(width: 2.5),
                             Text(
                               album.views,
-                              style: const TextStyle(
-                                color: Colors.white70,
+                              style: TextStyle(
+                                color: isDark ? Colors.white54 : AppColors.textMuted,
                                 fontSize: 9.5,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -2093,15 +2435,56 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
         delegate: SliverChildBuilderDelegate(
           (context, index) => Container(
             decoration: BoxDecoration(
-              color: isDark ? AppColors.surface : AppColors.cardBg,
-              borderRadius: BorderRadius.circular(16),
+              color: isDark ? const Color(0xFF171724) : Colors.white,
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: isDark
                     ? Colors.white.withValues(alpha: 0.08)
                     : AppColors.glassBorder,
               ),
             ),
-            child: const ShimmerBox(width: double.infinity, height: double.infinity),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Expanded(
+                  child: ShimmerBox(
+                    width: double.infinity,
+                    height: double.infinity,
+                    borderRadius: 0,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(9, 8, 9, 9),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const ShimmerBox(
+                        width: double.infinity,
+                        height: 11,
+                        borderRadius: 5,
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: const [
+                          ShimmerBox(
+                            width: 60,
+                            height: 10,
+                            borderRadius: 5,
+                          ),
+                          ShimmerBox(
+                            width: 34,
+                            height: 10,
+                            borderRadius: 5,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           childCount: crossAxisCount * 3,
         ),

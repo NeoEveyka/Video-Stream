@@ -125,6 +125,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
 
   // ── Multi-Plugin Mixed Feed & Category Sub-Header State ─────────────
   String _selectedFeedFilter = 'all'; // 'all', 'public_posts', or plugin.id
+  bool _isCompactFeedGrid = false;
   final Map<String, List<PluginMediaItem>> _pluginFeedItems = {};
   bool _isLoadingPlugins = true;
   bool _initialDataLoaded = false;
@@ -795,18 +796,19 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
             ),
           ),
         );
-      } else if (columns > 1) {
+      } else if (columns > 1 || (!isDesktop && !isTablet && _isCompactFeedGrid)) {
+        final effectiveCols = columns > 1 ? columns : 2;
         slivers.add(
           SliverPadding(
             padding: EdgeInsets.symmetric(
-              horizontal: hPad,
+              horizontal: columns > 1 ? hPad : 12,
               vertical: 8,
             ),
             sliver: SliverGrid(
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columns,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
+                crossAxisCount: effectiveCols,
+                crossAxisSpacing: columns > 1 ? 16 : 10,
+                mainAxisSpacing: columns > 1 ? 16 : 12,
                 mainAxisExtent:
                     ResponsiveUtil.getFeedCardMainAxisExtent(context),
               ),
@@ -1122,14 +1124,100 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                     scrollCacheExtent: const ScrollCacheExtent.pixels(1000.0),
                     controller: _scrollController,
                     slivers: [
-                  // Spacer for normal top header on mobile, or compact top spacing on desktop
+                  // Spacer for normal top header on mobile (58px header + 14px gap), or compact top spacing on desktop
                   SliverToBoxAdapter(
                     child: SizedBox(
                       height: isDesktop
                           ? 16
-                          : (64.0 + MediaQuery.of(context).padding.top),
+                          : (72.0 + MediaQuery.of(context).padding.top),
                     ),
                   ),
+
+                  // ── Quick Search Chips on Phone when Search Box is Open ───
+                  if (!isDesktop && _isSearching && !isSearchActive)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.bolt_rounded,
+                                  size: 14,
+                                  color: theme.primaryColor,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  "Quick Search",
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: theme.textSecondaryColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              child: Row(
+                                children: const [
+                                  'Movies',
+                                  'Hindi',
+                                  'Anime',
+                                  'Series',
+                                  'Action',
+                                  'Comedy',
+                                  'Thriller',
+                                  'Live TV',
+                                ].map((tag) {
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        _searchController.text = tag;
+                                        _searchController.selection =
+                                            TextSelection.fromPosition(
+                                          TextPosition(offset: tag.length),
+                                        );
+                                        linkProvider.setSearchQuery(tag);
+                                        setState(() {});
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 6,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: theme.cardBgColor,
+                                          borderRadius: BorderRadius.circular(16),
+                                          border: Border.all(
+                                            color: theme.glassBorderColor,
+                                            width: 0.9,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          tag,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: theme.textPrimaryColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
 
                   // ── Stationary Desktop Category Pills Bar ──────────────────
                   if (isDesktop && !isSearchActive)
@@ -1285,7 +1373,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
 
                     // 2. Continue Watching Section (only rendered when user has items in watch history)
                     if (history.isNotEmpty) ...[
-                      const SliverToBoxAdapter(child: SizedBox(height: 18)),
+                      SliverToBoxAdapter(
+                        child: SizedBox(height: (!isDesktop && !isTablet) ? 12 : 18),
+                      ),
                       SliverToBoxAdapter(
                         child: _CnevozContinueWatchingSection(
                           history: history,
@@ -1295,14 +1385,18 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                       ),
                     ],
 
-                    const SliverToBoxAdapter(child: SizedBox(height: 18)),
+                    SliverToBoxAdapter(
+                      child: SizedBox(height: (!isDesktop && !isTablet) ? 12 : 18),
+                    ),
 
                     // 3. Trending Now Section
                     const SliverToBoxAdapter(
                       child: _CnevozTrendingNowSection(),
                     ),
 
-                    const SliverToBoxAdapter(child: SizedBox(height: 20)),
+                    SliverToBoxAdapter(
+                      child: SizedBox(height: (!isDesktop && !isTablet) ? 14 : 20),
+                    ),
 
                     // 4. Installed Plugins & Extensions Section
                     SliverToBoxAdapter(
@@ -1422,9 +1516,22 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                           ? "Showing ${feedEntries.length} items matching '${linkProvider.searchQuery}'"
                           : "",
                       color: theme.primaryColor,
-                      actionLabel: null,
-                      actionIcon: null,
-                      onViewAll: null,
+                      actionLabel: (!isDesktop && !isTablet && !isSearchActive)
+                          ? (_isCompactFeedGrid ? "List" : "Grid")
+                          : null,
+                      actionIcon: (!isDesktop && !isTablet && !isSearchActive)
+                          ? (_isCompactFeedGrid
+                                ? Icons.view_agenda_rounded
+                                : Icons.grid_view_rounded)
+                          : null,
+                      onViewAll: (!isDesktop && !isTablet && !isSearchActive)
+                          ? () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                _isCompactFeedGrid = !_isCompactFeedGrid;
+                              });
+                            }
+                          : null,
                     ),
                   ),
 
@@ -1795,7 +1902,11 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                   ],
                 ],
 
-                  const SliverToBoxAdapter(child: SizedBox(height: 80)),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: 84 + MediaQuery.of(context).padding.bottom,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1824,7 +1935,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                     final isLight = theme.isLightTheme;
                     return ClipRect(
                       child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
                         child: Container(
                           height: 58.0 + topPadding,
                           padding: EdgeInsets.fromLTRB(

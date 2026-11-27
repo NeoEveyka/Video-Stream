@@ -1783,10 +1783,12 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
     // Systematic structured dimensions to guarantee the last message is NEVER hidden or clipped
     final double bottomSafeArea = MediaQuery.paddingOf(context).bottom;
-    final double inputBarBaseHeight = (chatProvider.replyingToMessage != null ? 134.0 : 82.0);
+    final double inputBarBaseHeight = currentConn.isPending
+        ? 104.0
+        : (chatProvider.replyingToMessage != null ? 136.0 : 82.0);
     final double disappearingBannerHeight = (currentConn.hasDisappearingMessages ? 42.0 : 0.0);
     final double emojiPanelHeight = (shouldShowEmoji ? 310.0 : 0.0);
-    const double extraBreathingRoom = 14.0;
+    const double extraBreathingRoom = 18.0;
 
     final double totalBottomPadding = inputBarBaseHeight +
         disappearingBannerHeight +

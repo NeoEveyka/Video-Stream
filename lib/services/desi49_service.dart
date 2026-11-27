@@ -132,7 +132,7 @@ class Desi49Service {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return [];
 
-    final encoded = Uri.encodeComponent(cleanQuery);
+    final encoded = Uri.encodeQueryComponent(cleanQuery);
     final endpointUrl = page == 1
         ? '$defaultBaseUrl/?s=$encoded'
         : '$defaultBaseUrl/page/$page/?s=$encoded';
@@ -173,8 +173,11 @@ class Desi49Service {
     final List<Desi49VideoItem> items = [];
     final document = html_parser.parse(htmlBody);
 
-    // Target the video blocks
-    final cards = document.querySelectorAll('.video-block, .thumb-block, div[data-post-id]');
+    // Target the video blocks (supports both feed & WordPress search result layouts)
+    var cards = document.querySelectorAll('.video-block, .thumb-block, div[data-post-id]');
+    if (cards.isEmpty) {
+      cards = document.querySelectorAll('article.post, article.loop-video, article');
+    }
 
     for (final card in cards) {
       try {
@@ -213,6 +216,7 @@ class Desi49Service {
         String thumbUrl = '';
         if (imgElem != null) {
           thumbUrl = imgElem.attributes['data-src'] ??
+              imgElem.attributes['data-lazy-src'] ??
               imgElem.attributes['src'] ??
               imgElem.attributes['data-original'] ??
               '';

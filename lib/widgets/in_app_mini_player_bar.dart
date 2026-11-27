@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import '../providers/in_app_mini_player_provider.dart';
+import '../services/pip_service.dart';
 import '../utils/constants.dart';
 import 'fast_network_image.dart';
 
@@ -25,6 +26,7 @@ class _InAppMiniPlayerBarState extends State<InAppMiniPlayerBar> {
   double get _height => (_width * (9.0 / 16.0)).clamp(78.0, 180.0);
 
   bool _showControls = true;
+  bool _isDragging = false;
   Timer? _hideControlsTimer;
 
   void _triggerControlsOverlay() {
@@ -84,12 +86,17 @@ class _InAppMiniPlayerBarState extends State<InAppMiniPlayerBar> {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Positioned(
+        AnimatedPositioned(
+          duration: _isDragging
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
           left: currentX,
           top: currentY,
           child: GestureDetector(
             onScaleStart: (details) {
               _baseWidthForPinch = _customWidth;
+              setState(() => _isDragging = true);
             },
             onScaleUpdate: (details) {
               setState(() {
@@ -99,6 +106,31 @@ class _InAppMiniPlayerBarState extends State<InAppMiniPlayerBar> {
                   final newX = currentX + details.focalPointDelta.dx;
                   final newY = currentY + details.focalPointDelta.dy;
                   _position = Offset(newX, newY);
+                }
+              });
+            },
+            onScaleEnd: (details) {
+              setState(() {
+                _isDragging = false;
+                if (_position != null) {
+                  // Swipe down past bottom threshold to dismiss
+                  final dismissY =
+                      screenSize.height - _height - padding.bottom - 18;
+                  if (_position!.dy >= dismissY) {
+                    _position = null;
+                    miniPlayer.dismissMiniPlayer();
+                    return;
+                  }
+                  // Snap horizontally to nearest screen edge
+                  final centerX = _position!.dx + (_width / 2);
+                  final snappedX = centerX < (screenSize.width / 2)
+                      ? 12.0
+                      : (screenSize.width - _width - 12.0);
+                  final clampedY = _position!.dy.clamp(
+                    padding.top + 8.0,
+                    screenSize.height - _height - padding.bottom - 74.0,
+                  );
+                  _position = Offset(snappedX, clampedY);
                 }
               });
             },
@@ -168,28 +200,59 @@ class _InAppMiniPlayerBarState extends State<InAppMiniPlayerBar> {
                               ),
                             ),
 
-                            // Top-Left: Fullscreen / Expand Button
+                            // Top-Left: Fullscreen Expand + System PiP Buttons
                             Positioned(
                               top: 6,
                               left: 6,
-                              child: GestureDetector(
-                                onTap: () => miniPlayer.restoreToFullScreen(context),
-                                child: Container(
-                                  padding: const EdgeInsets.all(5),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.6),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white.withValues(alpha: 0.25),
-                                      width: 1,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  GestureDetector(
+                                    onTap: () => miniPlayer.restoreToFullScreen(context),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(5),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(alpha: 0.6),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white.withValues(alpha: 0.25),
+                                          width: 1,
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        Icons.open_in_full_rounded,
+                                        color: Colors.white,
+                                        size: 14,
+                                      ),
                                     ),
                                   ),
-                                  child: const Icon(
-                                    Icons.open_in_full_rounded,
-                                    color: Colors.white,
-                                    size: 14,
+                                  const SizedBox(width: 6),
+                                  GestureDetector(
+                                    onTap: () async {
+                                      await PipService.setPipEnabled(
+                                        enabled: true,
+                                        isPlaying: isPlaying,
+                                      );
+                                      await PipService.enterPip();
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.all(5),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(alpha: 0.6),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white.withValues(alpha: 0.25),
+                                          width: 1,
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        Icons.picture_in_picture_alt_rounded,
+                                        color: Colors.white,
+                                        size: 14,
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                ],
                               ),
                             ),
 
@@ -218,38 +281,91 @@ class _InAppMiniPlayerBarState extends State<InAppMiniPlayerBar> {
                               ),
                             ),
 
-                            // Center: Clean Play / Pause Button
+                            // Center: -10s / Play-Pause / +10s Controls
                             Center(
-                              child: GestureDetector(
-                                onTap: () {
-                                  miniPlayer.togglePlayPause();
-                                  _startHideTimer();
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.65),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white.withValues(alpha: 0.3),
-                                      width: 1.5,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (_width >= 185) ...[
+                                    GestureDetector(
+                                      onTap: () {
+                                        miniPlayer.seekRelative(
+                                          const Duration(seconds: -10),
+                                        );
+                                        _startHideTimer();
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.all(6),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(alpha: 0.55),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
+                                          Icons.replay_10_rounded,
+                                          color: Colors.white,
+                                          size: 17,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                  ],
+                                  GestureDetector(
+                                    onTap: () {
+                                      miniPlayer.togglePlayPause();
+                                      _startHideTimer();
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(alpha: 0.65),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white.withValues(alpha: 0.3),
+                                          width: 1.5,
+                                        ),
+                                      ),
+                                      child: miniPlayer.isBuffering
+                                          ? const SizedBox(
+                                              width: 22,
+                                              height: 22,
+                                              child: CircularProgressIndicator(
+                                                color: Colors.white,
+                                                strokeWidth: 2.2,
+                                              ),
+                                            )
+                                          : Icon(
+                                              isPlaying
+                                                  ? Icons.pause_rounded
+                                                  : Icons.play_arrow_rounded,
+                                              color: Colors.white,
+                                              size: _width < 200 ? 20 : 24,
+                                            ),
                                     ),
                                   ),
-                                  child: miniPlayer.isBuffering
-                                      ? const SizedBox(
-                                          width: 22,
-                                          height: 22,
-                                          child: CircularProgressIndicator(
-                                            color: Colors.white,
-                                            strokeWidth: 2.2,
-                                          ),
-                                        )
-                                      : Icon(
-                                          isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                          color: Colors.white,
-                                          size: _width < 200 ? 20 : 24,
+                                  if (_width >= 185) ...[
+                                    const SizedBox(width: 10),
+                                    GestureDetector(
+                                      onTap: () {
+                                        miniPlayer.seekRelative(
+                                          const Duration(seconds: 10),
+                                        );
+                                        _startHideTimer();
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.all(6),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(alpha: 0.55),
+                                          shape: BoxShape.circle,
                                         ),
-                                ),
+                                        child: const Icon(
+                                          Icons.forward_10_rounded,
+                                          color: Colors.white,
+                                          size: 17,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
 
@@ -257,7 +373,7 @@ class _InAppMiniPlayerBarState extends State<InAppMiniPlayerBar> {
                             Positioned(
                               left: 10,
                               right: 10,
-                              bottom: 6,
+                              bottom: 8,
                               child: GestureDetector(
                                 onTap: () => miniPlayer.restoreToFullScreen(context),
                                 child: Text(
@@ -280,6 +396,23 @@ class _InAppMiniPlayerBarState extends State<InAppMiniPlayerBar> {
                               ),
                             ),
                           ],
+                        ),
+                      ),
+                    ),
+
+                    // 3. Always-visible sleek bottom progress bar
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: SizedBox(
+                        height: 2.5,
+                        child: LinearProgressIndicator(
+                          value: miniPlayer.progress,
+                          backgroundColor: Colors.white.withValues(alpha: 0.2),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            AppColors.accent,
+                          ),
                         ),
                       ),
                     ),
