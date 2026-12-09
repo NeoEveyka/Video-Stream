@@ -156,13 +156,21 @@ class CloudflareDbService {
   }
 
   Future<void> deleteLink(String linkId, {String? userId}) async {
-    for (final key in _linksCache.keys) {
-      _linksCache[key]?.removeWhere((l) => l.id == linkId);
-      if (_linksCache[key] != null) {
-        await _localCache.saveLinks(key, _linksCache[key]!);
-      }
+    await deleteLinksBatchCacheOnly({linkId});
+    await deleteLinkRemote(linkId);
+  }
+
+  /// Removes a batch of link IDs from in-memory and disk caches atomically without file race conditions
+  Future<void> deleteLinksBatchCacheOnly(Set<String> linkIds) async {
+    if (linkIds.isEmpty) return;
+    for (final key in _linksCache.keys.toList()) {
+      _linksCache[key]?.removeWhere((l) => linkIds.contains(l.id));
     }
-    await _localCache.removeLinkFromAllCaches(linkId);
+    await _localCache.removeLinksFromAllCaches(linkIds);
+  }
+
+  /// Deletes a single link from the remote Cloudflare D1 API
+  Future<void> deleteLinkRemote(String linkId) async {
     final uri = Uri.parse("$_baseUrl/api/links?id=${Uri.encodeComponent(linkId)}");
     try {
       await http.delete(uri, headers: _headers).timeout(const Duration(seconds: 5));
@@ -256,9 +264,35 @@ class CloudflareDbService {
   Future<void> toggleBookmark(String linkId, String userId, bool isCurrentlySaved) async {}
 
   Future<List<LinkModel>> getLinksForAlbum(AlbumModel album) async {
-    if (album.linkIds.isEmpty) return [];
-    final allUserLinks = _linksCache[album.userId] ?? await getLinks(album.userId);
-    return allUserLinks.where((l) => album.linkIds.contains(l.id)).toList();
+    final seenIds = <String>{};
+    final result = <LinkModel>[];
+    void collectFrom(Iterable<LinkModel> source) {
+      for (final l in source) {
+        final matchesAlbum = album.linkIds.contains(l.id) ||
+            (l.albumId != null && l.albumId == album.id) ||
+            (album.title.isNotEmpty && l.albumName == album.title);
+        if (matchesAlbum && seenIds.add(l.id)) {
+          result.add(l);
+        }
+      }
+    }
+
+    if (album.userId.isNotEmpty) {
+      final allUserLinks = _linksCache[album.userId] ?? await getLinks(album.userId);
+      collectFrom(allUserLinks);
+    }
+    if (!_linksCache.containsKey('public')) {
+      final pub = await _localCache.loadLinks('public');
+      if (pub.isNotEmpty) _linksCache['public'] = pub;
+    }
+    if (!_linksCache.containsKey('user')) {
+      final usr = await _localCache.loadLinks('user');
+      if (usr.isNotEmpty) _linksCache['user'] = usr;
+    }
+    for (final links in _linksCache.values) {
+      collectFrom(links);
+    }
+    return result;
   }
 
   Future<List<LinkModel>> findLinksByUrl(String url) async {
@@ -302,13 +336,28 @@ class CloudflareDbService {
   }
 
   Future<void> deleteAlbum(String albumId, {String? userId}) async {
-    if (userId != null && _albumsCache.containsKey(userId)) {
-      _albumsCache[userId]!.removeWhere((a) => a.id == albumId);
-      await _localCache.saveAlbums(userId, _albumsCache[userId]!);
+    if (userId != null && userId.isNotEmpty && !_albumsCache.containsKey(userId)) {
+      final loaded = await _localCache.loadAlbums(userId);
+      if (loaded.isNotEmpty) {
+        _albumsCache[userId] = List<AlbumModel>.from(loaded);
+      }
     }
-    if (_albumsCache.containsKey('public')) {
-      _albumsCache['public']!.removeWhere((a) => a.id == albumId);
-      await _localCache.saveAlbums('public', _albumsCache['public']!);
+    for (final key in _albumsCache.keys.toList()) {
+      final list = _albumsCache[key];
+      if (list != null) {
+        final before = list.length;
+        list.removeWhere((a) => a.id == albumId);
+        if (list.length != before) {
+          await _localCache.saveAlbums(key, list);
+        }
+      }
+    }
+    await _localCache.removeAlbumFromAllCaches(albumId);
+    final uri = Uri.parse("$_baseUrl/api/albums?id=${Uri.encodeComponent(albumId)}");
+    try {
+      await http.delete(uri, headers: _headers).timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint("CloudflareDbService deleteAlbum error: $e");
     }
   }
 
@@ -362,8 +411,51 @@ class CloudflareDbService {
     yield fresh;
   }
 
-  Future<List<AlbumModel>> fetchAllSubAlbumsRecursive(AlbumModel rootAlbum) async => [];
-  Future<List<AlbumModel>> fetchSubAlbumsForParent(AlbumModel album) async => [];
+  Future<List<AlbumModel>> fetchAllSubAlbumsRecursive(AlbumModel rootAlbum) async {
+    final List<AlbumModel> result = [];
+    final Set<String> visitedIds = {rootAlbum.id};
+    final List<AlbumModel> queue = [rootAlbum];
+
+    while (queue.isNotEmpty) {
+      final current = queue.removeAt(0);
+      final children = await fetchSubAlbumsForParent(current);
+      for (final child in children) {
+        if (visitedIds.add(child.id)) {
+          result.add(child);
+          queue.add(child);
+        }
+      }
+    }
+    return result;
+  }
+
+  Future<List<AlbumModel>> fetchSubAlbumsForParent(AlbumModel album) async {
+    if (album.userId.isNotEmpty && !_albumsCache.containsKey(album.userId)) {
+      final loaded = await _localCache.loadAlbums(album.userId);
+      if (loaded.isNotEmpty) _albumsCache[album.userId] = List<AlbumModel>.from(loaded);
+    }
+    if (!_albumsCache.containsKey('public')) {
+      final pub = await _localCache.loadAlbums('public');
+      if (pub.isNotEmpty) _albumsCache['public'] = List<AlbumModel>.from(pub);
+    }
+    if (!_albumsCache.containsKey('user')) {
+      final usr = await _localCache.loadAlbums('user');
+      if (usr.isNotEmpty) _albumsCache['user'] = List<AlbumModel>.from(usr);
+    }
+
+    final seenIds = <String>{};
+    final result = <AlbumModel>[];
+    for (final list in _albumsCache.values) {
+      for (final a in list) {
+        if (a.id != album.id &&
+            (a.parentAlbumId == album.id || album.subAlbumIds.contains(a.id)) &&
+            seenIds.add(a.id)) {
+          result.add(a);
+        }
+      }
+    }
+    return result;
+  }
 
   Future<void> recordAlbumPurchase(
     String albumId,

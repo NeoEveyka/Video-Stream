@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -362,6 +363,7 @@ class _VegaMoviesExplorerScreenState extends State<VegaMoviesExplorerScreen> {
                         )
                       : GridView.builder(
                           controller: _scrollController,
+                          cacheExtent: 750,
                           padding: const EdgeInsets.all(14),
                           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: MediaQuery.sizeOf(context).width >= 1650
@@ -402,8 +404,9 @@ class _VegaMoviesExplorerScreenState extends State<VegaMoviesExplorerScreen> {
   }
 
   Widget _buildMovieCard(VegaMovieItem movie, ThemeProvider theme) {
-    return GestureDetector(
-      onTap: () => _openMovieDetail(movie),
+    return RepaintBoundary(
+      child: GestureDetector(
+        onTap: () => _openMovieDetail(movie),
       child: Container(
         decoration: BoxDecoration(
           color: theme.cardBgColor,
@@ -426,10 +429,14 @@ class _VegaMoviesExplorerScreenState extends State<VegaMoviesExplorerScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.network(
-                    VegaMoviesService.getDisplayPosterUrl(movie.posterUrl),
+                  CachedNetworkImage(
+                    imageUrl: VegaMoviesService.getDisplayPosterUrl(movie.posterUrl),
                     fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => Container(
+                    memCacheWidth: 360,
+                    maxWidthDiskCache: 600,
+                    fadeInDuration: const Duration(milliseconds: 140),
+                    placeholder: (_, _) => Container(color: AppColors.surfaceLight),
+                    errorWidget: (_, _, _) => Container(
                       color: AppColors.surfaceLight,
                       child: const Center(
                         child: Icon(Icons.movie_rounded, color: Colors.white30, size: 36),
@@ -529,6 +536,7 @@ class _VegaMoviesExplorerScreenState extends State<VegaMoviesExplorerScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

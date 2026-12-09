@@ -267,7 +267,38 @@ class AppUpdateService {
     }
   }
 
-  /// Check if an installer file for this update is already cached locally
+  /// Build a version-scoped local installer filename so older cached APKs
+  /// (e.g. `app-arm64-v8a-release.apk` from v1.6.2) never collide with a new release.
+  String _buildVersionedFileName(AppUpdateModel update) {
+    final safeVer = update.version.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final baseName = update.downloadFileName.isNotEmpty
+        ? update.downloadFileName
+        : (Platform.isAndroid ? "CNEVOZ.apk" : "CNEVOZ.exe");
+    if (safeVer.isEmpty) return baseName;
+    if (baseName.contains(safeVer)) return baseName;
+    return 'v${safeVer}_$baseName';
+  }
+
+  /// Remove stale installer APKs/EXEs from previous versions in the update cache dir.
+  Future<void> _cleanupStaleInstallers(Directory dir, String keepFileName) async {
+    try {
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is File) {
+          final name = entity.uri.pathSegments.isNotEmpty
+              ? entity.uri.pathSegments.last
+              : '';
+          if (name == keepFileName) continue;
+          if (name.endsWith('.apk') || name.endsWith('.exe')) {
+            try {
+              await entity.delete();
+            } catch (_) {}
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// Check if an installer file for this exact update version is already cached locally
   Future<String?> getCachedInstallerPath(AppUpdateModel update) async {
     try {
       Directory dir;
@@ -279,16 +310,21 @@ class AppUpdateService {
         dir = await getTemporaryDirectory();
       }
 
-      final safeName = update.downloadFileName.isNotEmpty
-          ? update.downloadFileName
-          : (Platform.isAndroid ? "CNEVOZ-v${update.version}.apk" : "CNEVOZ-v${update.version}.exe");
-
+      final safeName = _buildVersionedFileName(update);
       final file = File('${dir.path}/$safeName');
       if (await file.exists()) {
         final size = await file.length();
-        if (size > 1024 * 50) { // At least 50KB
+        final expectedSize = update.fileSizeBytes;
+        final sizeMatches = expectedSize > 0
+            ? (size == expectedSize)
+            : (size > 1024 * 50);
+        if (sizeMatches) {
           return file.path;
         }
+        // Partial, corrupt, or mismatched installer -> delete it
+        try {
+          await file.delete();
+        } catch (_) {}
       }
     } catch (_) {}
     return null;
@@ -372,9 +408,8 @@ class AppUpdateService {
         targetDir = await getTemporaryDirectory();
       }
 
-      final safeName = update.downloadFileName.isNotEmpty
-          ? update.downloadFileName
-          : (Platform.isAndroid ? "CNEVOZ-v${update.version}.apk" : "CNEVOZ-v${update.version}.exe");
+      final safeName = _buildVersionedFileName(update);
+      await _cleanupStaleInstallers(targetDir, safeName);
 
       final targetFile = File('${targetDir.path}/$safeName');
       if (await targetFile.exists()) {

@@ -433,7 +433,7 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
             FastNetworkImage(
               imageUrl: PimpbunnyService.sanitizePimpbunnyImageUrl(widget.video.posterUrl),
               fit: BoxFit.cover,
-              memCacheWidth: 360,
+              memCacheWidth: 1080,
               placeholderColor: const Color(0xFF1E1E24),
             )
           else

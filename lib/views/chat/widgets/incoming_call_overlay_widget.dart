@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/call_session_model.dart';
@@ -30,29 +31,49 @@ class IncomingCallOverlayWidget extends StatelessWidget {
       left: 0,
       right: 0,
       child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E2028),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.4)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.6),
-                      blurRadius: 24,
-                      spreadRadius: 2,
-                      offset: const Offset(0, 8),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: 0.0, end: 1.0),
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          builder: (context, animVal, child) {
+            return Opacity(
+              opacity: animVal,
+              child: Transform.translate(
+                offset: Offset(0, -24 * (1 - animVal)),
+                child: child,
+              ),
+            );
+          },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF141C24), Color(0xFF1B2734)],
                     ),
-                  ],
-                ),
-                child: Row(
-                  children: [
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: const Color(0xFF00A884).withValues(alpha: 0.45),
+                      width: 1.1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        blurRadius: 24,
+                        spreadRadius: 2,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
               // Caller Avatar
               CircleAvatar(
                 radius: 22,
@@ -111,22 +132,26 @@ class IncomingCallOverlayWidget extends StatelessWidget {
 
               // Decline Button (Red)
               InkWell(
-                onTap: () => callProvider.declineIncomingCall(),
-                borderRadius: BorderRadius.circular(20),
+                onTap: () {
+                  HapticFeedback.mediumImpact();
+                  callProvider.declineIncomingCall();
+                },
+                borderRadius: BorderRadius.circular(22),
                 child: Container(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(11),
                   decoration: const BoxDecoration(
                     shape: BoxShape.circle,
-                    color: AppColors.danger,
+                    color: Color(0xFFEF4444),
                   ),
-                  child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 18),
+                  child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 19),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
 
-              // Accept Button (Green)
+              // Accept Button (WhatsApp Emerald Green)
               InkWell(
                 onTap: () {
+                  HapticFeedback.mediumImpact();
                   appNavigatorKey.currentState?.push(
                     MaterialPageRoute(
                       builder: (_) => DirectCallScreen(call: incomingCall),
@@ -134,17 +159,17 @@ class IncomingCallOverlayWidget extends StatelessWidget {
                   );
                   callProvider.answerCall(incomingCall);
                 },
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(22),
                 child: Container(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(11),
                   decoration: const BoxDecoration(
                     shape: BoxShape.circle,
-                    color: AppColors.success,
+                    color: Color(0xFF00A884),
                   ),
                   child: Icon(
                     isVideo ? Icons.videocam_rounded : Icons.call_rounded,
                     color: Colors.white,
-                    size: 18,
+                    size: 19,
                   ),
                 ),
               ),
@@ -154,6 +179,7 @@ class IncomingCallOverlayWidget extends StatelessWidget {
       ),
     ),
   ),
+),
 ),
 );
   }

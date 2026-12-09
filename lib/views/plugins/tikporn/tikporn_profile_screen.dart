@@ -309,6 +309,8 @@ class _TikPornProfileScreenState extends State<TikPornProfileScreen> {
                               imageUrl: avatar,
                               httpHeaders: _cdnHeaders,
                               fit: BoxFit.cover,
+                              memCacheWidth: 240,
+                              fadeInDuration: const Duration(milliseconds: 120),
                               placeholder: (ctx, url) => Container(
                                 color: Colors.white12,
                                 child: const Icon(Icons.person, size: 48, color: Colors.white38),
@@ -543,6 +545,10 @@ class _TikPornProfileScreenState extends State<TikPornProfileScreen> {
                   imageUrl: reel.posterUrl,
                   httpHeaders: _cdnHeaders,
                   fit: BoxFit.cover,
+                  memCacheWidth: 1080,
+                  maxWidthDiskCache: 1920,
+                  filterQuality: FilterQuality.high,
+                  fadeInDuration: const Duration(milliseconds: 140),
                   placeholder: (context, url) => Container(
                     color: isDark ? const Color(0xFF1E1E1E) : Colors.grey[300],
                   ),

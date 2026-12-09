@@ -586,6 +586,8 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
                                 imageUrl: avatar,
                                 httpHeaders: _cdnHeaders,
                                 fit: BoxFit.cover,
+                                memCacheWidth: 160,
+                                fadeInDuration: const Duration(milliseconds: 120),
                                 placeholder: (ctx, url) => Container(
                                   color: isDark ? Colors.white12 : Colors.grey[200],
                                   child: const Icon(Icons.person, color: Colors.white38, size: 26),
@@ -947,6 +949,9 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
                 imageUrl: reel.posterUrl,
                 httpHeaders: _cdnHeaders,
                 fit: BoxFit.cover,
+                memCacheWidth: 360,
+                maxWidthDiskCache: 600,
+                fadeInDuration: const Duration(milliseconds: 140),
                 placeholder: (context, url) => Container(
                   color: isDark ? const Color(0xFF1A1A1A) : Colors.grey[200],
                   child: const Center(
@@ -1339,6 +1344,7 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
                       )
                     : GridView.builder(
                         controller: _searchScrollController,
+                        cacheExtent: 750,
                         padding: const EdgeInsets.all(14),
                         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 2,

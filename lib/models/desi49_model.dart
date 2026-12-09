@@ -83,20 +83,35 @@ class Desi49VideoItem {
         directStreamUrl: json['directStreamUrl']?.toString() ?? '',
       );
 
-  LinkModel toLinkModel(String userId, {String? streamUrl, String? description}) {
+  LinkModel toLinkModel(
+    String userId, {
+    String? streamUrl,
+    String? description,
+    String? uploadDate,
+  }) {
     final effectiveStream = (streamUrl != null && streamUrl.isNotEmpty && streamUrl != url)
         ? streamUrl
         : (directStreamUrl.isNotEmpty && directStreamUrl != url ? directStreamUrl : null);
+    final parts = <String>[
+      'Desi49',
+      if (duration.isNotEmpty) duration,
+      if (views.isNotEmpty) views,
+    ];
     return LinkModel(
       id: id.isNotEmpty ? 'desi49_$id' : 'desi49_${DateTime.now().millisecondsSinceEpoch}',
       userId: userId,
+      userName: 'Desi49',
       title: title.isNotEmpty ? title : 'Desi49 Video',
-      description: description ?? 'Desi49 Stream • $duration • $views',
+      description: (description != null && description.trim().isNotEmpty)
+          ? description
+          : parts.join(' • '),
       originalUrl: url,
       extractedMp4Url: effectiveStream != null && effectiveStream.isNotEmpty ? effectiveStream : null,
       thumbnailUrl: posterUrl,
-      category: '18+ / Adult',
+      category: categories.isNotEmpty ? categories.first : 'Desi49',
+      views: LinkModel.parseCompactCount(views),
       duration: duration.isNotEmpty ? duration : null,
+      videoUploadDate: (uploadDate != null && uploadDate.trim().isNotEmpty) ? uploadDate.trim() : null,
       createdAt: DateTime.now(),
       extractedAt: (effectiveStream != null && effectiveStream.isNotEmpty) ? DateTime.now() : null,
     );

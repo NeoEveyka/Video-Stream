@@ -80,8 +80,14 @@ class LocalDbCacheService {
 
   /// Completely removes a link from all memory cache lists and persistent JSON files on disk
   Future<void> removeLinkFromAllCaches(String linkId) async {
+    await removeLinksFromAllCaches({linkId});
+  }
+
+  /// Completely removes multiple links from all memory cache lists and persistent JSON files on disk in one pass
+  Future<void> removeLinksFromAllCaches(Set<String> linkIds) async {
+    if (linkIds.isEmpty) return;
     for (final key in _memoryLinksCache.keys) {
-      _memoryLinksCache[key]?.removeWhere((l) => l.id == linkId);
+      _memoryLinksCache[key]?.removeWhere((l) => linkIds.contains(l.id));
     }
     try {
       final dir = await _getCacheDirectory();
@@ -92,7 +98,7 @@ class LocalDbCacheService {
             final content = await entity.readAsString();
             final List<dynamic> jsonList = jsonDecode(content);
             final initialLen = jsonList.length;
-            jsonList.removeWhere((item) => item is Map && item['id']?.toString() == linkId);
+            jsonList.removeWhere((item) => item is Map && linkIds.contains(item['id']?.toString()));
             if (jsonList.length != initialLen) {
               await entity.writeAsString(jsonEncode(jsonList));
             }
@@ -100,7 +106,7 @@ class LocalDbCacheService {
         }
       }
     } catch (e) {
-      debugPrint("removeLinkFromAllCaches error: $e");
+      debugPrint("removeLinksFromAllCaches error: $e");
     }
   }
 
@@ -146,4 +152,30 @@ class LocalDbCacheService {
   }
 
   List<AlbumModel>? getMemoryAlbums(String key) => _memoryAlbumsCache[key];
+
+  /// Completely removes an album from all memory cache lists and persistent JSON files on disk
+  Future<void> removeAlbumFromAllCaches(String albumId) async {
+    for (final key in _memoryAlbumsCache.keys) {
+      _memoryAlbumsCache[key]?.removeWhere((a) => a.id == albumId);
+    }
+    try {
+      final dir = await _getCacheDirectory();
+      final entities = dir.listSync();
+      for (final entity in entities) {
+        if (entity is File && entity.path.contains('albums_') && entity.path.endsWith('.json')) {
+          try {
+            final content = await entity.readAsString();
+            final List<dynamic> jsonList = jsonDecode(content);
+            final initialLen = jsonList.length;
+            jsonList.removeWhere((item) => item is Map && item['id']?.toString() == albumId);
+            if (jsonList.length != initialLen) {
+              await entity.writeAsString(jsonEncode(jsonList));
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (e) {
+      debugPrint("removeAlbumFromAllCaches error: $e");
+    }
+  }
 }

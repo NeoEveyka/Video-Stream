@@ -32,7 +32,8 @@ class ContentFilterUtil {
     'javsub', 'missav', 'jable', 'supjav', 'javmost', 'daftsex', 'youjizz', 'slutload', 'empflix',
     '4tube', 'pornone', 'pussyspace', 'xfantasy', 'xmovies', 'desiuncut', 'desitales', 'fapnado',
     'kamareels', 'youx', 'kamababa', 'indiansexstories', 'bhabhixxx', 'desisex', 'hotsex', 'xhamsterlive',
-    'streamporn', 'porn555', 'tubegalore', 'pornhat', 'gotporn', 'upornia', 'pimpbunny'
+    'streamporn', 'porn555', 'tubegalore', 'pornhat', 'gotporn', 'upornia', 'pimpbunny',
+    'mydesi', 'tikporn', 'hotpic', 'kiwi', 'desi49', 'pvtcdn', 'pb-stream', 'xhwide', 'xhcdn', 'phncdn'
   ];
 
   /// Checks if a text string contains any adult indicator
@@ -50,6 +51,28 @@ class ContentFilterUtil {
 
   /// Checks if a single link is categorized as 18+ / Adult content
   static bool is18PlusLink(LinkModel link) {
+    final lowerId = link.id.toLowerCase();
+    final lowerUserId = link.userId.toLowerCase();
+    if (lowerId.startsWith('kb_') ||
+        lowerId.startsWith('mydesi_') ||
+        lowerId.startsWith('pimpbunny_') ||
+        lowerId.startsWith('tikporn_') ||
+        lowerId.startsWith('hotpic_') ||
+        lowerId.startsWith('desi49_') ||
+        lowerId.startsWith('ph_') ||
+        lowerId.startsWith('xh_') ||
+        lowerId.startsWith('ep_') ||
+        lowerUserId.contains('kamababa') ||
+        lowerUserId.contains('hotpic') ||
+        lowerUserId.contains('desi49') ||
+        lowerUserId.contains('mydesi') ||
+        lowerUserId.contains('pimpbunny') ||
+        lowerUserId.contains('tikporn') ||
+        lowerUserId.contains('pornhub') ||
+        lowerUserId.contains('xhamster')) {
+      return true;
+    }
+
     final cat = link.category.trim();
     if (cat == '18+ / Adult' || cat == '18+' || cat.toLowerCase().contains('adult') || cat.toLowerCase().contains('nsfw')) {
       return true;

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import '../utils/constants.dart';
 import 'backend_extractor_service.dart';
 
 /// Represents a GaiaFlix Playback Server / Provider
@@ -152,9 +153,26 @@ class GaiaFlixStreamExtractor {
   }
 
   /// Attempt to extract a 100% direct playable video stream (.m3u8 / .mp4 / .bin)
-  /// Prioritizes native playback inside [VideoPlayerScreen].
-  /// If direct stream extraction succeeds, returns direct URL with [isDirectMedia = true].
-  /// If not, gracefully returns the embed URL for In-App Player with [isDirectMedia = false].
+  Future<http.Response?> _fetchWithCfFallback(Uri uri, {Duration timeout = const Duration(seconds: 5)}) async {
+    try {
+      final res = await http.get(uri, headers: _requestHeaders).timeout(timeout);
+      if (res.statusCode == 200 && res.body.isNotEmpty) {
+        return res;
+      }
+    } catch (_) {}
+    try {
+      final cfUrl =
+          '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(uri.toString())}&referer=${Uri.encodeComponent('https://gaiaflix.live/')}';
+      final res = await http.get(Uri.parse(cfUrl)).timeout(timeout);
+      if (res.statusCode == 200 && res.body.isNotEmpty) {
+        return res;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Prioritizes fast native playback inside [VideoPlayerScreen].
+  /// Queries edge APIs in parallel first (< 2-3s), then Go backend fallback if needed.
   Future<GaiaFlixStreamResult> resolveStream({
     required int serverId,
     required String mediaType,
@@ -168,7 +186,48 @@ class GaiaFlixStreamExtractor {
     );
 
     // =========================================================================
-    // 1. Go Backend Microservice Extraction (Highest Priority - Full Native Playback)
+    // 1. Parallel Fast Edge & Origin API Resolution (Direct Native Playback!)
+    // =========================================================================
+    try {
+      final futures = <Future<GaiaFlixStreamResult?>>[
+        _resolveDirectStream(
+          requestedServerId: serverId,
+          mediaType: mediaType,
+          tmdbId: tmdbId,
+          season: season,
+          episode: episode,
+        ).timeout(const Duration(seconds: 6), onTimeout: () => null),
+        if (mediaType == 'movie')
+          _resolveGaiaflixMovieSource(tmdbId)
+              .timeout(const Duration(seconds: 6), onTimeout: () => null),
+        for (final edge in const ['edge-4k9', 'edge-7h2', 'edge-7d6'])
+          _resolveDirectEdgeSource(
+            sourceKey: edge,
+            mediaType: mediaType,
+            tmdbId: tmdbId,
+            season: season,
+            episode: episode,
+            targetServerId: selectedServer.id,
+            targetServerName: selectedServer.name,
+          ).timeout(const Duration(seconds: 6), onTimeout: () => null),
+      ];
+
+      final results = await Future.wait(futures);
+      // Prefer requested server result first if direct
+      if (results.isNotEmpty && results[0] != null && results[0]!.isDirectMedia) {
+        return results[0]!;
+      }
+      for (final res in results) {
+        if (res != null && res.isDirectMedia) {
+          return res;
+        }
+      }
+    } catch (e) {
+      debugPrint("GaiaFlix parallel edge resolution error: $e");
+    }
+
+    // =========================================================================
+    // 2. Go Backend Microservice Extraction Fallback
     // =========================================================================
     final gaiaUrl = mediaType == 'tv'
         ? "$_gaiaflixBase/tv/$tmdbId?s=${season ?? 1}&ep=${episode ?? 1}"
@@ -176,79 +235,26 @@ class GaiaFlixStreamExtractor {
 
     try {
       final ext = await BackendExtractorService.extract(gaiaUrl).timeout(
-        const Duration(seconds: 12),
+        const Duration(seconds: 8),
       );
       if (ext.success && ext.extractedMp4Url != null && ext.extractedMp4Url!.isNotEmpty) {
         final stream = ext.extractedMp4Url!;
         if (_isDirectMediaUrl(stream)) {
-          final proxied = BackendExtractorService.getProxiedStreamUrl(stream, referer: 'https://gaiaflix.live/');
           return GaiaFlixStreamResult(
-            url: proxied,
+            url: stream,
             isDirectMedia: true,
             serverId: selectedServer.id,
             serverName: "${selectedServer.name} (Direct Engine)",
             quality: ext.qualities?.keys.firstOrNull ?? "1080p",
-            headers: ext.headers ?? {'Referer': 'https://gaiaflix.live/'},
+            headers: ext.headers ?? const {
+              'Referer': 'https://gaiaflix.live/',
+              'Origin': 'https://gaiaflix.live',
+            },
           );
         }
       }
     } catch (e) {
       debugPrint("GaiaFlix Go backend extractor error: $e");
-    }
-
-    // =========================================================================
-    // 2. Direct Movie/HLS Source Resolution (Aether HLS Master from Origin)
-    // =========================================================================
-    if (mediaType == 'movie') {
-      try {
-        final aetherResult = await _resolveGaiaflixMovieSource(tmdbId).timeout(
-          const Duration(seconds: 6),
-        );
-        if (aetherResult != null) {
-          return aetherResult;
-        }
-      } catch (e) {
-        debugPrint("GaiaFlix Aether movie source error: $e");
-      }
-    }
-
-    // =========================================================================
-    // 3. Direct Edge Server Resolution (Zen, Flixer, Raven, Aether)
-    // =========================================================================
-    try {
-      final directResult = await _resolveDirectStream(
-        requestedServerId: serverId,
-        mediaType: mediaType,
-        tmdbId: tmdbId,
-        season: season,
-        episode: episode,
-      ).timeout(const Duration(seconds: 5));
-
-      if (directResult != null && directResult.isDirectMedia) {
-        return directResult;
-      }
-    } catch (e) {
-      debugPrint("GaiaFlix direct edge stream resolution error: $e");
-    }
-
-    // =========================================================================
-    // 4. Fallback across all other direct Edge sources (Zen, Flixer, Raven)
-    // =========================================================================
-    const fallbackEdges = ['edge-7h2', 'edge-4k9', 'edge-7d6'];
-    for (final edge in fallbackEdges) {
-      try {
-        final res = await _resolveDirectEdgeSource(
-          sourceKey: edge,
-          mediaType: mediaType,
-          tmdbId: tmdbId,
-          season: season,
-          episode: episode,
-        ).timeout(const Duration(seconds: 4));
-
-        if (res != null) {
-          return res;
-        }
-      } catch (_) {}
     }
 
     final embedUrl = getEmbedUrlForServer(
@@ -406,9 +412,9 @@ class GaiaFlixStreamExtractor {
     }
 
     final uri = Uri.parse('$_gaiaflixBase/api/playback-source').replace(queryParameters: params);
-    final response = await http.get(uri, headers: _requestHeaders).timeout(const Duration(seconds: 5));
+    final response = await _fetchWithCfFallback(uri, timeout: const Duration(seconds: 5));
 
-    if (response.statusCode == 200 && response.body.isNotEmpty) {
+    if (response != null && response.statusCode == 200 && response.body.isNotEmpty) {
       final data = jsonDecode(response.body);
       if (data is Map && data['sources'] is List) {
         final sources = data['sources'] as List;
@@ -436,17 +442,15 @@ class GaiaFlixStreamExtractor {
             final fullUrl = rawUrl.startsWith('http') ? rawUrl : '$_gaiaflixBase$rawUrl';
             final quality = bestSource['quality']?.toString() ?? '1080p';
 
-            // Wrap stream through proxy for smooth, unblocked ExoPlayer playback
-            final proxiedUrl = BackendExtractorService.getProxiedStreamUrl(fullUrl, referer: 'https://gaiaflix.live/');
-
             return GaiaFlixStreamResult(
-              url: proxiedUrl,
+              url: fullUrl,
               isDirectMedia: true,
               serverId: targetServerId,
               serverName: targetServerName,
               quality: quality,
               headers: {
                 'Referer': 'https://gaiaflix.live/',
+                'Origin': 'https://gaiaflix.live',
                 'User-Agent': _requestHeaders['User-Agent']!,
               },
             );
@@ -460,9 +464,9 @@ class GaiaFlixStreamExtractor {
   /// Resolves direct stream via GaiaFlix's internal movie-source HLS API
   Future<GaiaFlixStreamResult?> _resolveGaiaflixMovieSource(int tmdbId) async {
     final uri = Uri.parse('$_gaiaflixBase/api/gaiaflix-movie-source?id=$tmdbId');
-    final response = await http.get(uri, headers: _requestHeaders).timeout(const Duration(seconds: 4));
+    final response = await _fetchWithCfFallback(uri, timeout: const Duration(seconds: 5));
 
-    if (response.statusCode == 200 && response.body.isNotEmpty) {
+    if (response != null && response.statusCode == 200 && response.body.isNotEmpty) {
       final data = jsonDecode(response.body);
       if (data is Map && data['sources'] is List) {
         final sources = data['sources'] as List;
@@ -472,7 +476,7 @@ class GaiaFlixStreamExtractor {
             final rawPath = first['url'].toString();
 
             // Check if there is an embedded base64 token pointing directly to the origin
-            String targetStream = '$_gaiaflixBase$rawPath';
+            String targetStream = rawPath.startsWith('http') ? rawPath : '$_gaiaflixBase$rawPath';
             final idMatch = RegExp(r'[?&]id=([A-Za-z0-9_\-]+={0,2})').firstMatch(rawPath);
             if (idMatch != null) {
               final token = idMatch.group(1)!;
@@ -482,17 +486,15 @@ class GaiaFlixStreamExtractor {
               }
             }
 
-            // Wrap stream through proxy for smooth, unblocked ExoPlayer playback
-            final proxiedUrl = BackendExtractorService.getProxiedStreamUrl(targetStream, referer: 'https://gaiaflix.live/');
-
             return GaiaFlixStreamResult(
-              url: proxiedUrl,
+              url: targetStream,
               isDirectMedia: true,
               serverId: 2,
               serverName: "Server 2 (Aether HLS Master)",
               quality: first['quality']?.toString() ?? '1080p',
               headers: {
                 'Referer': 'https://gaiaflix.live/',
+                'Origin': 'https://gaiaflix.live',
                 'User-Agent': _requestHeaders['User-Agent']!,
               },
             );

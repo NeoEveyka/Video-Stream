@@ -502,7 +502,7 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
                 FastNetworkImage(
                   imageUrl: poster,
                   fit: BoxFit.cover,
-                  memCacheWidth: 720,
+                  memCacheWidth: 1440,
                   placeholderColor: const Color(0xFF0B0C12),
                 )
               else

@@ -3,9 +3,9 @@ import '../../../providers/auth_provider.dart';
 import '../../chat/widgets/direct_media_share_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/mydesi_model.dart';
 import '../../../services/mydesi_service.dart';
+import '../../../widgets/fast_network_image.dart';
 import '../../../utils/responsive_util.dart';
 import '../../../utils/back_to_top_helper.dart';
 import 'mydesi_category_videos_screen.dart';
@@ -179,26 +179,14 @@ class _MydesiDetailScreenState extends State<MydesiDetailScreen> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Poster
+            // Poster (Full View + Blurred Ambient Border + 4K Clarity)
             if (poster.isNotEmpty)
-              CachedNetworkImage(
+              FastNetworkImage(
                 imageUrl: poster,
-                fit: BoxFit.cover,
-                httpHeaders: const {
-                  'User-Agent':
-                      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-                  'Referer': 'https://mydesi.net/',
-                },
-                placeholder: (context, url) => Container(
-                  color: const Color(0xFF1E1E2C),
-                  child: const Center(
-                    child: CircularProgressIndicator(color: brandPrimary),
-                  ),
-                ),
-                errorWidget: (context, url, error) => Container(
-                  color: const Color(0xFF1E1E2C),
-                  child: const Icon(Icons.movie_rounded, size: 48, color: Colors.white24),
-                ),
+                fit: BoxFit.contain,
+                showFullWithBlur: true,
+                enhanceQuality: true,
+                memCacheWidth: 1200,
               )
             else
               Container(color: const Color(0xFF1E1E2C)),

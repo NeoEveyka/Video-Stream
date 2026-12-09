@@ -1035,17 +1035,26 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
 
     final cachedLinks = albumProvider.getCachedLinks(_currentAlbum.id);
 
-    final inMemoryLinks = [
-
+    final seenMemIds = <String>{};
+    final inMemoryLinks = <LinkModel>[];
+    final targetTitleLower = _currentAlbum.title.trim().toLowerCase();
+    for (final l in [
+      ...linkProvider.allRawLinks,
       ...linkProvider.savedLinks,
-
       ...linkProvider.uploadedLinks,
-
       ...linkProvider.publicLinks,
-
       ...?cachedLinks,
-
-    ].where((l) => l.albumId == _currentAlbum.id || _currentAlbum.linkIds.contains(l.id)).toList();
+    ]) {
+      final matchesAlbum =
+          l.albumId == _currentAlbum.id ||
+          _currentAlbum.linkIds.contains(l.id) ||
+          (targetTitleLower.isNotEmpty &&
+              l.albumName != null &&
+              l.albumName!.trim().toLowerCase() == targetTitleLower);
+      if (matchesAlbum && seenMemIds.add(l.id)) {
+        inMemoryLinks.add(l);
+      }
+    }
 
 
 
@@ -1073,17 +1082,21 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
 
 
 
-    // Silently fetch and update fresh data in the background
+    // Silently fetch and update fresh data in the background (merging with in-memory links)
 
     CloudflareDbService.instance.getLinksForAlbum(_currentAlbum).then((links) {
 
-      if (mounted && links.isNotEmpty) {
-
-        albumProvider.cacheAlbumLinks(_currentAlbum.id, links);
+      if (mounted && (links.isNotEmpty || inMemoryLinks.isNotEmpty)) {
+        final mergedMap = <String, LinkModel>{
+          for (final l in inMemoryLinks) l.id: l,
+          for (final l in links) l.id: l,
+        };
+        final mergedList = mergedMap.values.toList();
+        albumProvider.cacheAlbumLinks(_currentAlbum.id, mergedList);
 
         setState(() {
 
-          _fetchLinksFuture = Future.value(links);
+          _fetchLinksFuture = Future.value(mergedList);
 
         });
 
@@ -9249,7 +9262,14 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
 
   Widget _buildPhotoTile(BuildContext context, LinkModel item, String currentUserId) {
 
-    final displayUrl = item.thumbnailUrl.isNotEmpty ? item.thumbnailUrl : item.originalUrl;
+    final rawUrl = item.thumbnailUrl.isNotEmpty
+        ? item.thumbnailUrl
+        : ((item.extractedMp4Url != null && item.extractedMp4Url!.isNotEmpty)
+            ? item.extractedMp4Url!
+            : item.originalUrl);
+    final displayUrl = DomainResolverService.isHotPicUrl(rawUrl)
+        ? DomainResolverService.buildHotPicFullUrl(rawUrl)
+        : rawUrl;
 
     final bool isOwner = (_currentAlbum.userId == currentUserId);
 
@@ -9329,24 +9349,10 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
 
             children: [
 
-              Image.network(
-
-                displayUrl,
-
+              FastNetworkImage(
+                imageUrl: displayUrl,
                 fit: BoxFit.cover,
-
-                errorBuilder: (context, error, stackTrace) => Container(
-
-                  color: AppColors.surface,
-
-                  child: Center(
-
-                    child: Icon(Icons.broken_image_rounded, color: AppColors.textMuted),
-
-                  ),
-
-                ),
-
+                memCacheWidth: 480,
               ),
 
               if (isItemLocked)

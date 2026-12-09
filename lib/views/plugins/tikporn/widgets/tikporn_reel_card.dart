@@ -77,6 +77,8 @@ class _TikPornReelCardState extends State<TikPornReelCard> {
             fit: BoxFit.cover,
             width: double.infinity,
             height: double.infinity,
+            memCacheWidth: 720,
+            fadeInDuration: const Duration(milliseconds: 120),
             placeholder: (context, url) => Container(
               color: Colors.black,
               child: const Center(

@@ -32,30 +32,152 @@ class HdEpisodeQualitySheet extends StatefulWidget {
     this.initialEpisode,
   });
 
+  static HdQualityOption _buildFastestAutoQuality(List<HdQualityOption> qualities) {
+    final primary = qualities.first;
+    final allUrls = <String>{
+      if (primary.url.isNotEmpty) primary.url,
+      ...primary.serverUrls,
+      for (final q in qualities) ...[
+        if (q.url.isNotEmpty) q.url,
+        ...q.serverUrls,
+      ],
+    }.toList();
+    return HdQualityOption(
+      quality: primary.quality.isNotEmpty ? primary.quality : 'Auto (Fastest)',
+      url: primary.url,
+      size: primary.size,
+      audio: primary.audio,
+      sourceName: primary.sourceName,
+      serverUrls: allUrls,
+    );
+  }
+
   static Future<void> show(
     BuildContext context,
     HdMediaItem item, {
     HdEpisodeItem? initialEpisode,
   }) async {
+    final provider = context.read<HdMoviesProvider>();
+
+    // 1. Direct episode play if initialEpisode was passed
+    if (initialEpisode != null) {
+      HdEpisodeItem resolvedEp = initialEpisode;
+      if (resolvedEp.qualities.isEmpty) {
+        _showFastLoadingDialog(context, "Loading ${resolvedEp.title}...");
+        try {
+          resolvedEp = await provider.fetchEpisodeQualities(resolvedEp);
+        } finally {
+          if (context.mounted && Navigator.of(context, rootNavigator: true).canPop()) {
+            Navigator.of(context, rootNavigator: true).pop();
+          }
+        }
+      }
+      if (context.mounted && resolvedEp.qualities.isNotEmpty) {
+        await provider.resolveAndPlayStream(
+          context,
+          mediaItem: item,
+          quality: _buildFastestAutoQuality(resolvedEp.qualities),
+          episode: resolvedEp,
+        );
+      }
+      return;
+    }
+
+    // 2. Fetch details first if not cached yet
+    HdMediaItem detailed = item;
+    if (detailed.qualities.isEmpty && detailed.episodes.isEmpty) {
+      _showFastLoadingDialog(context, "Loading ${item.cleanTitle}...");
+      try {
+        detailed = await provider.getOrFetchMediaDetails(item);
+      } finally {
+        if (context.mounted && Navigator.of(context, rootNavigator: true).canPop()) {
+          Navigator.of(context, rootNavigator: true).pop();
+        }
+      }
+    }
+
+    if (!context.mounted) return;
+
+    final isSeries = detailed.isSeries || detailed.episodes.isNotEmpty;
+
+    // 3. MOVIE: Direct play immediately using fastest resolving quality (NO quality picker!)
+    if (!isSeries && detailed.qualities.isNotEmpty) {
+      await provider.resolveAndPlayStream(
+        context,
+        mediaItem: detailed,
+        quality: _buildFastestAutoQuality(detailed.qualities),
+      );
+      return;
+    }
+
+    // 4. SERIES: Show episodes list; tapping any episode plays directly with fastest quality
     final result = await showModalBottomSheet<_SelectedQualityResult>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => HdEpisodeQualitySheet(
-        mediaItem: item,
+        mediaItem: detailed,
         initialEpisode: initialEpisode,
       ),
     );
 
     if (result != null && context.mounted) {
-      final provider = context.read<HdMoviesProvider>();
-      provider.resolveAndPlayStream(
+      await provider.resolveAndPlayStream(
         context,
         mediaItem: result.mediaItem,
         quality: result.quality,
         episode: result.episode,
       );
     }
+  }
+
+  static void _showFastLoadingDialog(BuildContext context, String message) {
+    showDialog(
+      context: context,
+      useRootNavigator: true,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: Center(
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 32),
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+            decoration: BoxDecoration(
+              color: const Color(0xFF111420),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Flexible(
+                  child: Text(
+                    message,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -105,53 +227,49 @@ class _HdEpisodeQualitySheetState extends State<HdEpisodeQualitySheet> {
     }
   }
 
-  void _onSelectEpisode(HdEpisodeItem episode) {
+  Future<void> _onSelectEpisode(HdEpisodeItem episode) async {
     _countdownTimer?.cancel();
 
+    // If episode already has qualities, play immediately with fastest quality!
     if (episode.qualities.isNotEmpty) {
-      setState(() {
-        _selectedEpisode = episode;
-        _isCountdownActive = false;
-        _currentStep = 1;
-      });
+      Navigator.of(context).pop(_SelectedQualityResult(
+        mediaItem: _currentItem,
+        quality: HdEpisodeQualitySheet._buildFastestAutoQuality(episode.qualities),
+        episode: episode,
+      ));
       return;
     }
 
     setState(() {
       _selectedEpisode = episode;
-      _isCountdownActive = true;
-      _countdownSeconds = 3;
+      _isLoadingDetails = true;
     });
 
     final provider = context.read<HdMoviesProvider>();
-    final fetchFuture = provider.fetchEpisodeQualities(episode);
+    HdEpisodeItem resolved = episode;
+    try {
+      resolved = await provider.fetchEpisodeQualities(episode);
+    } catch (_) {}
 
-    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) async {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-
-      if (_countdownSeconds > 1) {
-        setState(() {
-          _countdownSeconds--;
-        });
-      } else {
-        timer.cancel();
-        HdEpisodeItem resolved = episode;
-        try {
-          resolved = await fetchFuture.timeout(const Duration(seconds: 3));
-        } catch (_) {}
-
-        if (mounted) {
-          setState(() {
-            _selectedEpisode = resolved;
-            _isCountdownActive = false;
-            _currentStep = 1;
-          });
-        }
-      }
-    });
+    if (!mounted) return;
+    if (resolved.qualities.isNotEmpty) {
+      Navigator.of(context).pop(_SelectedQualityResult(
+        mediaItem: _currentItem,
+        quality: HdEpisodeQualitySheet._buildFastestAutoQuality(resolved.qualities),
+        episode: resolved,
+      ));
+    } else {
+      setState(() {
+        _isLoadingDetails = false;
+        _selectedEpisode = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("No playable streams found for this episode."),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 
   void _skipCountdown() {

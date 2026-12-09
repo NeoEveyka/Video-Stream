@@ -54,6 +54,7 @@ class _ExtractedLinksScreenState extends State<ExtractedLinksScreen> {
   int _selectedMediaFilter = 0; // 0 = All, 1 = Videos, 2 = Images, 3 = Portrait / Reels
   String _currentSortMode = 'recent'; // 'recent', 'random', 'date_desc', 'date_asc', 'name_asc', 'name_desc', 'duration_desc', 'duration_asc'
   int _randomSeed = DateTime.now().millisecondsSinceEpoch;
+  bool _isGridView = true;
 
   final List<String> _categories = [
     "All",
@@ -564,6 +565,47 @@ class _ExtractedLinksScreenState extends State<ExtractedLinksScreen> {
     return sections;
   }
 
+  Widget _buildMediaQuickChip(int filterIndex, String label, IconData icon) {
+    final isSelected = _selectedMediaFilter == filterIndex;
+    return GestureDetector(
+      onTap: () => setState(() => _selectedMediaFilter = filterIndex),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? AppColors.primary.withValues(alpha: 0.22)
+              : AppColors.cardBg,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isSelected
+                ? AppColors.primaryLight.withValues(alpha: 0.7)
+                : AppColors.glassBorder,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 13.5,
+              color: isSelected ? AppColors.primaryLight : AppColors.textMuted,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                color: isSelected ? AppColors.primaryLight : AppColors.textSecondary,
+                fontSize: 11.5,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildFilterTab(String filterName, IconData icon) {
     final isSelected = _selectedFilter == filterName;
     return Expanded(
@@ -728,16 +770,32 @@ class _ExtractedLinksScreenState extends State<ExtractedLinksScreen> {
                 Icon(headerIcon,
                     color: AppColors.primaryLight, size: 18),
                 const SizedBox(width: 8),
-                Text(
-                  screenTitle,
-                  style: TextStyle(
-                    color: AppColors.textPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Text(
+                    screenTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],
             ),
+            actions: [
+              IconButton(
+                tooltip: _isGridView ? "Switch to List View" : "Switch to Grid View",
+                icon: Icon(
+                  _isGridView ? Icons.view_agenda_rounded : Icons.grid_view_rounded,
+                  color: AppColors.primaryLight,
+                  size: 20,
+                ),
+                onPressed: () => setState(() => _isGridView = !_isGridView),
+              ),
+              const SizedBox(width: 4),
+            ],
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(92.0),
               child: Container(
@@ -903,43 +961,174 @@ class _ExtractedLinksScreenState extends State<ExtractedLinksScreen> {
             ),
           ),
 
-          // ── 3. Count Header Summary ──────────────────────────────────────────
+          // ── 3. Quick Media Type Pills + Count Summary ──────────────────────
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    "Recent Added Items (${filteredLinks.length})",
-                    style: TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.bold,
+                  SizedBox(
+                    height: 30,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        _buildMediaQuickChip(0, "All", Icons.apps_rounded),
+                        const SizedBox(width: 6),
+                        _buildMediaQuickChip(1, "Videos", Icons.play_circle_outline_rounded),
+                        const SizedBox(width: 6),
+                        _buildMediaQuickChip(2, "Images", Icons.image_outlined),
+                        const SizedBox(width: 6),
+                        _buildMediaQuickChip(3, "Reels", Icons.stay_current_portrait_rounded),
+                      ],
                     ),
                   ),
-                  if (_selectedFilter != "All" ||
-                      _selectedCategory != "All" ||
-                      _searchQuery.isNotEmpty)
-                    GestureDetector(
-                      onTap: () => setState(() {
-                        _selectedFilter = "All";
-                        _selectedCategory = "All";
-                        _searchQuery = "";
-                      }),
-                      child: Text(
-                        "Reset Filters",
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        "Recent Added Items (${filteredLinks.length})",
                         style: TextStyle(
-                          color: AppColors.primaryLight,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                    ),
+                      if (_selectedFilter != "All" ||
+                          _selectedCategory != "All" ||
+                          _selectedMediaFilter != 0 ||
+                          _searchQuery.isNotEmpty)
+                        GestureDetector(
+                          onTap: () => setState(() {
+                            _selectedFilter = "All";
+                            _selectedCategory = "All";
+                            _selectedMediaFilter = 0;
+                            _searchQuery = "";
+                          }),
+                          child: Text(
+                            "Reset Filters",
+                            style: TextStyle(
+                              color: AppColors.primaryLight,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ],
               ),
             ),
           ),
+
+          // ── 3b. Saved Albums / Collections Strip (if any multi-item albums) ─
+          if (feedSections.any((s) => s.isBulk))
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Saved Albums & Collections",
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 84,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: feedSections.where((s) => s.isBulk).length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 10),
+                        itemBuilder: (context, idx) {
+                          final bulk = feedSections.where((s) => s.isBulk).elementAt(idx);
+                          final cover = bulk.items.isNotEmpty ? bulk.items.first.thumbnailUrl : '';
+                          return GestureDetector(
+                            onTap: () => _openAlbumScreen(context, bulk),
+                            child: Container(
+                              width: 210,
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: AppColors.cardBg,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: AppColors.glassBorder),
+                              ),
+                              child: Row(
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: SizedBox(
+                                      width: 56,
+                                      height: 66,
+                                      child: cover.isNotEmpty
+                                          ? FastNetworkImage(
+                                              imageUrl: cover,
+                                              fit: BoxFit.cover,
+                                            )
+                                          : Container(
+                                              color: AppColors.surfaceLight,
+                                              child: Icon(
+                                                Icons.photo_library_rounded,
+                                                color: AppColors.primaryLight,
+                                                size: 22,
+                                              ),
+                                            ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          bulk.title,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: AppColors.textPrimary,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.primary.withValues(alpha: 0.16),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            "${bulk.items.length} items • Open",
+                                            style: TextStyle(
+                                              color: AppColors.primaryLight,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
 
           // ── 4. Main Timeline Content List ─────────────────────────────────────
           filteredLinks.isEmpty
@@ -990,27 +1179,31 @@ class _ExtractedLinksScreenState extends State<ExtractedLinksScreen> {
                 )
               : Builder(
                   builder: (context) {
-                    final int columns = ResponsiveUtil.getFeedGridColumns(context);
-                    if (columns > 1) {
+                    final int baseCols = ResponsiveUtil.getFeedGridColumns(context);
+                    final int columns = _isGridView ? (baseCols > 1 ? baseCols : 2) : 1;
+                    if (_isGridView) {
                       return SliverPadding(
                         padding: EdgeInsets.fromLTRB(
                           ResponsiveUtil.horizontalPadding(context),
-                          10,
+                          8,
                           ResponsiveUtil.horizontalPadding(context),
                           100,
                         ),
                         sliver: SliverGrid(
                           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: columns,
-                            crossAxisSpacing: 14,
-                            mainAxisSpacing: 14,
-                            mainAxisExtent: ResponsiveUtil.getFeedCardMainAxisExtent(context),
+                            crossAxisSpacing: 10,
+                            mainAxisSpacing: 10,
+                            mainAxisExtent: baseCols > 1
+                                ? ResponsiveUtil.getFeedCardMainAxisExtent(context)
+                                : 258,
                           ),
                           delegate: SliverChildBuilderDelegate(
                             (context, index) {
                               final item = filteredLinks[index];
                               final isOwner = item.userId == currentUserId;
                               return LinkCard(
+                                pinterestMode: true,
                                 link: item,
                                 inGrid: true,
                                 isOwner: isOwner,

@@ -40,6 +40,7 @@ class AlbumCard extends StatefulWidget {
   /// false → full-width card for AlbumsScreen vertical list
   final bool isHorizontal;
   final bool isGrid;
+  final bool compactLibrary;
   final bool showPublicPinOption;
   final bool isPublicPinned;
   final VoidCallback? onTogglePublicPin;
@@ -49,6 +50,7 @@ class AlbumCard extends StatefulWidget {
     required this.album,
     this.isHorizontal = false,
     this.isGrid = false,
+    this.compactLibrary = false,
     this.showPublicPinOption = false,
     this.isPublicPinned = false,
     this.onTogglePublicPin,
@@ -181,11 +183,13 @@ class _AlbumCardState extends State<AlbumCard> {
       return const SizedBox.shrink();
     }
 
-    final cardWidget = widget.isHorizontal
-        ? _buildHorizontalCard(context, currentUserId, isOwner, isBookmarked, effectiveCover, videoCount, photoCount, folderCount, hasDemo)
-        : widget.isGrid
-            ? _buildGridCard(context, currentUserId, isOwner, isBookmarked, effectiveCover, videoCount, photoCount, folderCount, hasDemo)
-            : _buildVerticalCard(context, currentUserId, isOwner, isBookmarked, effectiveCover, videoCount, photoCount, folderCount, hasDemo);
+    final cardWidget = widget.compactLibrary
+        ? _buildCompactLibraryCard(context, currentUserId, isOwner, isBookmarked, effectiveCover, videoCount, photoCount, folderCount)
+        : (widget.isHorizontal
+            ? _buildHorizontalCard(context, currentUserId, isOwner, isBookmarked, effectiveCover, videoCount, photoCount, folderCount, hasDemo)
+            : widget.isGrid
+                ? _buildGridCard(context, currentUserId, isOwner, isBookmarked, effectiveCover, videoCount, photoCount, folderCount, hasDemo)
+                : _buildVerticalCard(context, currentUserId, isOwner, isBookmarked, effectiveCover, videoCount, photoCount, folderCount, hasDemo));
 
     return RepaintBoundary(
       child: MouseRegion(
@@ -203,12 +207,146 @@ class _AlbumCardState extends State<AlbumCard> {
               context,
               AlbumDetailScreen(album: widget.album),
             ),
-            child: Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: _buildStackedAlbumFrame(child: cardWidget),
-            ),
+            child: widget.compactLibrary
+                ? cardWidget
+                : Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: _buildStackedAlbumFrame(child: cardWidget),
+                  ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// Clean, structured Album Card for Library screen (no overflowing stack layers or badge clutter)
+  Widget _buildCompactLibraryCard(
+    BuildContext context,
+    String currentUserId,
+    bool isOwner,
+    bool isBookmarked,
+    String cover,
+    int videoCount,
+    int photoCount,
+    int folderCount,
+  ) {
+    final theme = context.watch<ThemeProvider>();
+    final totalMedia = videoCount + photoCount;
+    final subtitleParts = <String>[
+      if (folderCount > 0) "$folderCount ${folderCount == 1 ? 'folder' : 'folders'}",
+      "$totalMedia ${totalMedia == 1 ? 'item' : 'items'}",
+      if (!isOwner && widget.album.userName.isNotEmpty) widget.album.userName,
+    ];
+
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.cardBgColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: theme.glassBorderColor,
+          width: 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.22),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _buildCoverImage(cover),
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.25),
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.65),
+                        ],
+                        stops: const [0.0, 0.45, 1.0],
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!isOwner)
+                        _buildBookmarkButton(context, currentUserId, isBookmarked, compact: true),
+                      if (isOwner) ...[
+                        _buildManageButton(context, currentUserId, compact: true),
+                      ],
+                    ],
+                  ),
+                ),
+                if (totalMedia > 0 || folderCount > 0)
+                  Positioned(
+                    bottom: 6,
+                    left: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        totalMedia > 0 ? "$totalMedia items" : "$folderCount folders",
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  widget.album.title.replaceAll('[18+]', '').trim(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitleParts.join(' • '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

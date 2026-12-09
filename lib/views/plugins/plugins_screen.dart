@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -388,11 +389,13 @@ class _PluginsScreenState extends State<PluginsScreen>
                         children: [
                           ClipRRect(
                             borderRadius: BorderRadius.circular(4),
-                            child: Image.network(
-                              'https://www.google.com/s2/favicons?domain=$detectedDomain&sz=64',
+                            child: CachedNetworkImage(
+                              imageUrl: 'https://www.google.com/s2/favicons?domain=$detectedDomain&sz=64',
                               width: 16,
                               height: 16,
-                              errorBuilder: (_, _, _) => const Icon(Icons.public_rounded, size: 16, color: Colors.white70),
+                              memCacheWidth: 48,
+                              fadeInDuration: const Duration(milliseconds: 120),
+                              errorWidget: (_, _, _) => const Icon(Icons.public_rounded, size: 16, color: Colors.white70),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -3070,12 +3073,16 @@ class _PluginsScreenState extends State<PluginsScreen>
     if (plugin.iconUrl.isNotEmpty && !plugin.iconUrl.toLowerCase().endsWith('.svg')) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(8),
-        child: Image.network(
-          plugin.iconUrl,
+        child: CachedNetworkImage(
+          imageUrl: plugin.iconUrl,
           width: size,
           height: size,
           fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _buildFallbackIcon(plugin, size: size),
+          memCacheWidth: 128,
+          maxWidthDiskCache: 256,
+          fadeInDuration: const Duration(milliseconds: 120),
+          placeholder: (_, _) => _buildFallbackIcon(plugin, size: size),
+          errorWidget: (_, _, _) => _buildFallbackIcon(plugin, size: size),
         ),
       );
     }

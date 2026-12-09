@@ -296,6 +296,8 @@ class _TikPornAllModelsScreenState extends State<TikPornAllModelsScreen> {
                               imageUrl: avatar,
                               httpHeaders: _cdnHeaders,
                               fit: BoxFit.cover,
+                              memCacheWidth: 160,
+                              fadeInDuration: const Duration(milliseconds: 120),
                               placeholder: (ctx, url) => Container(
                                 color: isDark ? Colors.white12 : Colors.grey[200],
                                 child: const Icon(

@@ -1,6 +1,6 @@
 {
     "cmake.sourceDirectory": "C:/Flutter/Projects/URL-Video-Stream-main/windows",
     "dart.projectSearchDepth": 5,
-    "dart.flutterSdkPath": "C:/flutter",
+    "dart.flutterSdkPath": "C:/Flutter/flutter",
     "dart.openDevTools": "flutter"
 }

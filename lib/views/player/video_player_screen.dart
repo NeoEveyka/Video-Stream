@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -20,6 +21,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:ffmpeg_kit_flutter_new_min_gpl/ffprobe_kit.dart';
 import '../../models/link_model.dart';
 import '../../utils/constants.dart';
+import '../../utils/content_filter_util.dart';
 import '../../utils/responsive_util.dart';
 import '../../utils/string_utils.dart';
 import '../../providers/auth_provider.dart';
@@ -346,6 +348,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool? _lastPipIsPlayingState;
   double _lastKnownAspectRatio = 16 / 9;
 
+  // Advanced Live Video-Reactive Ambient Light System (Inner + Outer Player Glow)
+  bool _ambientModeEnabled = PlaybackSettingsService.ambientMode;
+  final ValueNotifier<
+    ({Color left, Color right, Color top, Color bottom, Color accent})
+  >
+  _ambientPaletteNotifier = ValueNotifier((
+    left: const Color(0xFF6366F1),
+    right: const Color(0xFFEC4899),
+    top: const Color(0xFF8B5CF6),
+    bottom: const Color(0xFF38BDF8),
+    accent: const Color(0xFF38BDF8),
+  ));
+  String? _lastAmbientThumbUrl;
+  final GlobalKey _videoFrameBoundaryKey = GlobalKey();
+  Timer? _ambientSampleTimer;
+  bool _isSamplingAmbientFrame = false;
+
   // Video Quality Selection
   String _selectedQuality = "Auto (Adaptive)";
   final Map<String, String> _parsedQualities = {};
@@ -376,6 +395,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   // HD Media & Series Context
   HdMediaItem? _currentHdMediaItem;
   HdEpisodeItem? _currentHdEpisode;
+  int? _prefetchedHdEpNum;
+  bool _isSwitchingHdEpisode = false;
   bool _isLoadingHdDetails = false;
   String _hdRelatedCategoryFilter = 'All';
 
@@ -492,6 +513,254 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     // 3. Ensure catalog is loaded for recommendations
     if (hdProvider.catalog.isEmpty) {
       hdProvider.loadCatalog();
+    }
+
+    // 4. Pre-warm the next HDHub4u episode for instant Auto-Next / Play Next
+    _prefetchNextHdEpisode();
+  }
+
+  HdEpisodeItem? _getNextHdEpisode() {
+    final episodes = _currentHdMediaItem?.episodes;
+    if (episodes == null || episodes.isEmpty) return null;
+    final currentEpNum = _currentHdEpisode?.episodeNumber ?? 1;
+    final idx = episodes.indexWhere((e) => e.episodeNumber == currentEpNum);
+    if (idx != -1 && idx + 1 < episodes.length) {
+      return episodes[idx + 1];
+    }
+    return null;
+  }
+
+  HdQualityOption _pickPreferredHdQuality(
+    List<HdQualityOption> qualities, {
+    String? preferredLabel,
+  }) {
+    if (preferredLabel != null && preferredLabel.isNotEmpty) {
+      final lowerPref = preferredLabel.toLowerCase();
+      for (final tag in ['480', '720', '1080', '4k', '2160']) {
+        if (lowerPref.contains(tag)) {
+          final match = qualities
+              .where((q) => q.quality.toLowerCase().contains(tag))
+              .firstOrNull;
+          if (match != null) return match;
+        }
+      }
+    }
+    return qualities.first;
+  }
+
+  Future<void> _prefetchNextHdEpisode() async {
+    final nextEp = _getNextHdEpisode();
+    if (nextEp == null || _prefetchedHdEpNum == nextEp.episodeNumber) return;
+    _prefetchedHdEpNum = nextEp.episodeNumber;
+
+    try {
+      HdEpisodeItem resolvedEp = nextEp;
+      if (resolvedEp.qualities.isEmpty) {
+        resolvedEp = await HdMoviesService.instance
+            .fetchEpisodeQualitiesViaHubLinks(nextEp);
+        if (!mounted || _currentHdMediaItem == null) return;
+        if (resolvedEp.qualities.isNotEmpty) {
+          final updatedEpisodes = _currentHdMediaItem!.episodes
+              .map(
+                (e) => e.episodeNumber == resolvedEp.episodeNumber
+                    ? resolvedEp
+                    : e,
+              )
+              .toList();
+          setState(() {
+            _currentHdMediaItem = _currentHdMediaItem!.copyWith(
+              episodes: updatedEpisodes,
+            );
+          });
+        }
+      }
+
+      if (resolvedEp.qualities.isNotEmpty) {
+        final chosen = _pickPreferredHdQuality(
+          resolvedEp.qualities,
+          preferredLabel: _selectedQuality,
+        );
+        final serverUrls = <String>{
+          if (chosen.url.isNotEmpty) chosen.url,
+          ...chosen.serverUrls,
+          for (final q in resolvedEp.qualities) ...[
+            if (q.url.isNotEmpty) q.url,
+            ...q.serverUrls,
+          ],
+        }.toList();
+        final epTitle =
+            "${_currentHdMediaItem?.cleanTitle ?? _currentLink.title} - ${resolvedEp.title} (${chosen.quality})";
+        HdMoviesService.instance.prefetchStreamUrl(
+          chosen.url,
+          title: epTitle,
+          serverUrls: serverUrls,
+        );
+      }
+    } catch (e) {
+      debugPrint("HD next episode prefetch note: $e");
+    }
+  }
+
+  /// Smoothly switch HDHub4u episodes in-place without pushing a new VideoPlayerScreen
+  Future<void> _playHdEpisode(
+    HdEpisodeItem episode, {
+    HdQualityOption? preferredQuality,
+  }) async {
+    if (_isSwitchingHdEpisode || _isDisposed || !mounted) return;
+    _isSwitchingHdEpisode = true;
+
+    HapticFeedback.mediumImpact();
+    _cancelCountdown();
+    _pausePlayerImmediately();
+    _bufferingStallTimer?.cancel();
+    _showInPlayerToast("Loading Episode ${episode.episodeNumber}...");
+
+    setState(() {
+      _isInitializing = true;
+      _isAutoNextPending = true;
+      _errorMessage = null;
+      _statusMessage = "⚡ Loading Episode ${episode.episodeNumber}...";
+    });
+
+    try {
+      HdEpisodeItem resolvedEp = episode;
+      if (resolvedEp.qualities.isEmpty) {
+        resolvedEp = await HdMoviesService.instance
+            .fetchEpisodeQualitiesViaHubLinks(episode);
+        if (!mounted || _isDisposed) return;
+        if (_currentHdMediaItem != null && resolvedEp.qualities.isNotEmpty) {
+          final updatedEpisodes = _currentHdMediaItem!.episodes
+              .map(
+                (e) => e.episodeNumber == resolvedEp.episodeNumber
+                    ? resolvedEp
+                    : e,
+              )
+              .toList();
+          _currentHdMediaItem = _currentHdMediaItem!.copyWith(
+            episodes: updatedEpisodes,
+          );
+        }
+      }
+
+      if (resolvedEp.qualities.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _isInitializing = false;
+            _isAutoNextPending = false;
+            _errorMessage =
+                "No playable streams found for ${resolvedEp.title}.";
+          });
+        }
+        return;
+      }
+
+      final chosenQuality =
+          preferredQuality ??
+          _pickPreferredHdQuality(
+            resolvedEp.qualities,
+            preferredLabel: _selectedQuality,
+          );
+
+      final serverUrls = <String>{
+        if (chosenQuality.url.isNotEmpty) chosenQuality.url,
+        ...chosenQuality.serverUrls,
+        for (final q in resolvedEp.qualities) ...[
+          if (q.url.isNotEmpty) q.url,
+          ...q.serverUrls,
+        ],
+      }.toList();
+
+      final baseTitle = _currentHdMediaItem?.cleanTitle ?? _currentLink.title;
+      final newLink = LinkModel(
+        id: "hd_${_currentHdMediaItem?.id ?? 'series'}_ep${resolvedEp.episodeNumber}_${DateTime.now().millisecondsSinceEpoch}",
+        userId: "system_hd_movies",
+        userName: "HD Hub Movies",
+        title: "$baseTitle - ${resolvedEp.title} [${chosenQuality.quality}]",
+        originalUrl: chosenQuality.url,
+        extractedMp4Url: null,
+        thumbnailUrl:
+            _currentHdMediaItem?.posterUrl ?? _currentLink.thumbnailUrl,
+        category: _currentHdMediaItem?.category ?? 'Web Series',
+        description:
+            "${chosenQuality.quality} • ${chosenQuality.audio} • ${chosenQuality.size} • ${chosenQuality.sourceName}",
+        createdAt: DateTime.now(),
+      );
+
+      _playbackSessionId = 'vps_${newLink.id}_${identityHashCode(this)}';
+      GlobalPlaybackManager.instance.requestPlaybackAuthority(
+        sessionId: _playbackSessionId!,
+        onStopRequested: () {
+          if (mounted) _pausePlayerImmediately();
+        },
+      );
+      _prepareForControllerSwitch();
+      _disposeControllers();
+
+      if (!mounted || _isDisposed) return;
+      setState(() {
+        _currentHdEpisode = resolvedEp;
+        _currentLink = newLink;
+        _lastKnownPosition = Duration.zero;
+        _selectedQuality = chosenQuality.quality;
+        _hasAutoSwitchedLowQuality = false;
+        _bufferingEventCount = 0;
+        _isRecoveringHdStream = false;
+        _isAutoNextPending = false;
+        _parsedQualities.clear();
+        _syncHdQualitiesToRegistry();
+        _isExtractingInBackground = true;
+        _statusMessage =
+            "Connecting to ${resolvedEp.title} (${chosenQuality.quality})...";
+      });
+      _fullScreenNotifier.value++;
+
+      final targetTitle =
+          "$baseTitle - ${resolvedEp.title} (${chosenQuality.quality})";
+      final resolvedUrl = await HdMoviesService.instance
+          .resolvePlayableStreamUrl(
+            chosenQuality.url,
+            title: targetTitle,
+            serverUrls: serverUrls,
+          );
+
+      if (!mounted || _isDisposed) return;
+      setState(() => _isExtractingInBackground = false);
+
+      if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+        _healLinkWithWorkingUrl(resolvedUrl);
+        setState(
+          () => _statusMessage =
+              "Buffering ${resolvedEp.title} (${chosenQuality.quality})...",
+        );
+        final ok = await _tryPlay(resolvedUrl, startAtPosition: Duration.zero);
+        if (ok) {
+          _prefetchNextHdEpisode();
+          return;
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _isInitializing = false;
+          _errorMessage =
+              "Could not load stream for ${resolvedEp.title}. Tap another episode or quality.";
+        });
+      }
+    } catch (e) {
+      debugPrint("In-player HD episode switch error: $e");
+      if (mounted) {
+        setState(() {
+          _isInitializing = false;
+          _isExtractingInBackground = false;
+          _isAutoNextPending = false;
+          _errorMessage = "Failed to load ${episode.title}.";
+        });
+      }
+    } finally {
+      _isSwitchingHdEpisode = false;
+      if (mounted && _isAutoNextPending) {
+        setState(() => _isAutoNextPending = false);
+      }
     }
   }
 
@@ -1035,11 +1304,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   // Swipe Gesture Seeking HUD
   double _dragAccumulator = 0.0;
+  Duration _dragStartPosition = Duration.zero;
+  Duration _dragTargetPosition = Duration.zero;
+  Duration _dragTotalDuration = Duration.zero;
   bool _showSwipeHUD = false;
   String _swipeHUDText = "";
   String _swipeHUDSubtext = "";
   IconData _swipeHUDIcon = Icons.fast_forward_rounded;
   Timer? _swipeHUDTimer;
+  Timer? _doubleTapSeekDebounceTimer;
 
   // Vertical Drag Brightness & Volume HUD
   static const MethodChannel _nativeChannel = MethodChannel(
@@ -1078,6 +1351,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   Duration? _pendingResumeSeekTarget;
 
   void _dismissResumePrompt({bool explicit = true}) {
+    _ambientSampleTimer?.cancel();
     _resumePromptTimer?.cancel();
     _resumePromptTimer = null;
     _resumePromptDismissedForSession = true;
@@ -1110,7 +1384,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (_savedResumePositionMs <= 3000) return; // Must have watched > 3 seconds
 
     // Video must be ready/initialized before displaying the floating prompt
-    final bool isReady = (_isYouTube && _youtubeController != null) ||
+    final bool isReady =
+        (_isYouTube && _youtubeController != null) ||
         (_videoPlayerController != null &&
             _videoPlayerController!.value.isInitialized);
     if (!isReady || _isInitializing) return;
@@ -1143,6 +1418,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _showResumePrompt = true;
     });
 
+    _ambientSampleTimer?.cancel();
     _resumePromptTimer?.cancel();
     // Allow ample 10 seconds for user to see and tap Resume or Start 1st
     _resumePromptTimer = Timer(const Duration(seconds: 10), () {
@@ -1317,6 +1593,48 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     return null;
   }
 
+  List<Widget> _buildMetadataRowItems() {
+    final uploadDate = _getDisplayUploadDate();
+    final views = _getDisplayViewsString(includeSuffix: true);
+    final duration = _getDisplayDurationString();
+    final items = <String>[
+      if (uploadDate != "-----") uploadDate,
+      if (views != "-----") views,
+      if (duration != "--:--") duration,
+      if (_currentLink.likes > 0)
+        "${NumberFormat.compact().format(_currentLink.likes)} likes",
+    ];
+    final widgets = <Widget>[];
+    for (int i = 0; i < items.length; i++) {
+      if (i > 0) {
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Container(
+              width: 3.5,
+              height: 3.5,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppColors.textMuted.withValues(alpha: 0.7),
+              ),
+            ),
+          ),
+        );
+      }
+      widgets.add(
+        Text(
+          items[i],
+          style: TextStyle(
+            color: AppColors.textSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      );
+    }
+    return widgets;
+  }
+
   String _getDisplayDurationString() {
     final dur = _effectiveTotalDuration;
     if (dur != null && dur > Duration.zero) {
@@ -1393,7 +1711,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     return current.isPortrait;
   }
 
-  double _getVideoAspectRatio(VideoPlayerController? controller, [LinkModel? link]) {
+  double _getVideoAspectRatio(
+    VideoPlayerController? controller, [
+    LinkModel? link,
+  ]) {
     final current = link ?? _currentLink;
     if (controller != null && controller.value.isInitialized) {
       final size = controller.value.size;
@@ -1408,8 +1729,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     try {
       final mpv = AppMediaKitVideoPlayer.getPlayer(controller);
       if (mpv != null) {
-        final w = mpv.state.width ?? mpv.state.videoParams.dw ?? mpv.state.videoParams.w;
-        final h = mpv.state.height ?? mpv.state.videoParams.dh ?? mpv.state.videoParams.h;
+        final w =
+            mpv.state.width ??
+            mpv.state.videoParams.dw ??
+            mpv.state.videoParams.w;
+        final h =
+            mpv.state.height ??
+            mpv.state.videoParams.dh ??
+            mpv.state.videoParams.h;
         if (w != null && h != null && w > 0 && h > 0) {
           return w.toDouble() / h.toDouble();
         }
@@ -1452,6 +1779,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         color: Colors.black,
         child: FullScreenVideoPlayer(
           controller: controller,
+          ambientModeEnabled: _ambientModeEnabled,
           aspectRatio: ratio,
           isPortrait: isPortrait,
           title: _formatDisplayTitle(_currentLink.title),
@@ -1538,7 +1866,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     if (_isYouTube && _youtubeController != null) {
       final pos = _youtubeController!.value.position;
-      final dur = _effectiveTotalDuration ?? _youtubeController!.metadata.duration;
+      final dur =
+          _effectiveTotalDuration ?? _youtubeController!.metadata.duration;
       final isSessionActive =
           _doubleTapTimer?.isActive == true && _doubleTapBasePosition != null;
       if (!isSessionActive) {
@@ -1553,7 +1882,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         } else {
           _doubleTapAccumulatedSeconds -= 10;
         }
-        final target = _doubleTapBasePosition! +
+        final target =
+            _doubleTapBasePosition! +
             Duration(seconds: _doubleTapAccumulatedSeconds);
         final clamped = target < Duration.zero ? Duration.zero : target;
         _youtubeController!.seekTo(clamped);
@@ -1568,7 +1898,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         } else {
           _doubleTapAccumulatedSeconds += 10;
         }
-        final target = _doubleTapBasePosition! +
+        final target =
+            _doubleTapBasePosition! +
             Duration(seconds: _doubleTapAccumulatedSeconds);
         final clamped = dur > Duration.zero && target > dur ? dur : target;
         _youtubeController!.seekTo(clamped);
@@ -1617,10 +1948,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       } else {
         _doubleTapAccumulatedSeconds -= 10;
       }
-      final target = _doubleTapBasePosition! +
+      final target =
+          _doubleTapBasePosition! +
           Duration(seconds: _doubleTapAccumulatedSeconds);
       final clamped = target < Duration.zero ? Duration.zero : target;
-      _safeSeekTo(clamped, duration);
+      try {
+        controller.value = controller.value.copyWith(position: clamped);
+      } catch (_) {}
+      _doubleTapSeekDebounceTimer?.cancel();
+      _doubleTapSeekDebounceTimer = Timer(
+        const Duration(milliseconds: 160),
+        () {
+          if (mounted && _videoPlayerController == controller) {
+            _safeSeekTo(clamped, duration);
+          }
+        },
+      );
 
       setState(() {
         _showDoubleTapLeft = true;
@@ -1636,16 +1979,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       } else {
         _doubleTapAccumulatedSeconds += 10;
       }
-      final target = _doubleTapBasePosition! +
+      final target =
+          _doubleTapBasePosition! +
           Duration(seconds: _doubleTapAccumulatedSeconds);
       final clamped = duration > Duration.zero
           ? (target >= duration
-              ? (duration > const Duration(seconds: 1)
-                  ? duration - const Duration(milliseconds: 300)
-                  : duration)
-              : target)
+                ? (duration > const Duration(seconds: 1)
+                      ? duration - const Duration(milliseconds: 300)
+                      : duration)
+                : target)
           : target;
-      _safeSeekTo(clamped, duration);
+      try {
+        controller.value = controller.value.copyWith(position: clamped);
+      } catch (_) {}
+      _doubleTapSeekDebounceTimer?.cancel();
+      _doubleTapSeekDebounceTimer = Timer(
+        const Duration(milliseconds: 160),
+        () {
+          if (mounted && _videoPlayerController == controller) {
+            _safeSeekTo(clamped, duration);
+          }
+        },
+      );
 
       setState(() {
         _showDoubleTapRight = true;
@@ -1800,6 +2155,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _dismissResumePrompt();
     _dragAccumulator = 0.0;
     _swipeHUDTimer?.cancel();
+    final controller = _videoPlayerController;
+    if (controller != null && controller.value.isInitialized) {
+      final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
+      _dragStartPosition = (livePos != null && livePos > Duration.zero)
+          ? livePos
+          : controller.value.position;
+      _dragTargetPosition = _dragStartPosition;
+      _dragTotalDuration = _effectiveTotalDuration ?? controller.value.duration;
+    } else {
+      _dragStartPosition = Duration.zero;
+      _dragTargetPosition = Duration.zero;
+      _dragTotalDuration = Duration.zero;
+    }
   }
 
   void _onHorizontalDragUpdate(DragUpdateDetails details) {
@@ -1808,39 +2176,44 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final controller = _videoPlayerController;
     if (controller == null || !controller.value.isInitialized) return;
 
-    final duration = _effectiveTotalDuration ?? controller.value.duration;
+    final duration = _dragTotalDuration > Duration.zero
+        ? _dragTotalDuration
+        : (_effectiveTotalDuration ?? controller.value.duration);
     if (duration <= Duration.zero) return;
 
-    // Calculate skip seconds (10s per 70px drag)
-    final secondsDelta = (_dragAccumulator / 70.0 * 10).round();
-    if (secondsDelta == 0) return;
-
-    final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
-    final curPos = (livePos != null && livePos > Duration.zero)
-        ? livePos
-        : controller.value.position;
-    final newPos = curPos + Duration(seconds: secondsDelta);
+    // Calculate skip seconds (10s per 65px drag) from fixed drag start position
+    final secondsDelta = (_dragAccumulator / 65.0 * 10).round();
+    final newPos = _dragStartPosition + Duration(seconds: secondsDelta);
     final clampedPos = newPos < Duration.zero
         ? Duration.zero
-        : (newPos > duration ? duration : newPos);
+        : (newPos >= duration
+              ? (duration > const Duration(seconds: 1)
+                    ? duration - const Duration(milliseconds: 300)
+                    : duration)
+              : newPos);
+
+    _dragTargetPosition = clampedPos;
+    _dragTotalDuration = duration;
 
     _swipeHUDTimer?.cancel();
     setState(() {
       _showSwipeHUD = true;
-      _swipeHUDIcon = secondsDelta > 0
+      _swipeHUDIcon = secondsDelta >= 0
           ? Icons.fast_forward_rounded
           : Icons.fast_rewind_rounded;
-      _swipeHUDText = "${secondsDelta > 0 ? '+' : ''}${secondsDelta}s";
+      _swipeHUDText = secondsDelta == 0
+          ? "0s"
+          : "${secondsDelta > 0 ? '+' : ''}${secondsDelta}s";
       _swipeHUDSubtext =
           "${_formatDuration(clampedPos)} / ${_formatDuration(duration)}";
     });
   }
 
   void _onHorizontalDragEnd(DragEndDetails details) {
-    if (_dragAccumulator.abs() < 25) {
+    if (_dragAccumulator.abs() < 20) {
       _dragAccumulator = 0.0;
       _swipeHUDTimer?.cancel();
-      _swipeHUDTimer = Timer(const Duration(milliseconds: 600), () {
+      _swipeHUDTimer = Timer(const Duration(milliseconds: 500), () {
         if (mounted) {
           setState(() {
             _showSwipeHUD = false;
@@ -1853,25 +2226,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final controller = _videoPlayerController;
     if (controller == null || !controller.value.isInitialized) return;
 
-    final duration = _effectiveTotalDuration ?? controller.value.duration;
+    final duration = _dragTotalDuration > Duration.zero
+        ? _dragTotalDuration
+        : (_effectiveTotalDuration ?? controller.value.duration);
     if (duration <= Duration.zero) return;
 
-    final secondsDelta = (_dragAccumulator / 70.0 * 10).round();
+    final secondsDelta = (_dragAccumulator / 65.0 * 10).round();
     if (secondsDelta != 0) {
-      final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
-      final curPos = (livePos != null && livePos > Duration.zero)
-          ? livePos
-          : controller.value.position;
-      final newPos = curPos + Duration(seconds: secondsDelta);
-      final clampedPos = newPos < Duration.zero
-          ? Duration.zero
-          : (newPos > duration ? duration : newPos);
-
-      _safeSeekTo(clampedPos, duration);
+      _safeSeekTo(_dragTargetPosition, duration);
     }
 
     _swipeHUDTimer?.cancel();
-    _swipeHUDTimer = Timer(const Duration(milliseconds: 1100), () {
+    _swipeHUDTimer = Timer(const Duration(milliseconds: 850), () {
       if (mounted) {
         setState(() {
           _showSwipeHUD = false;
@@ -1960,10 +2326,30 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
     } catch (_) {}
     WidgetsBinding.instance.addObserver(this);
-    PlaybackSettingsService.loadSettings();
+    PlaybackSettingsService.ambientModeNotifier.addListener(
+      _onAmbientModeChanged,
+    );
+    PlaybackSettingsService.loadSettings().then((_) {
+      if (mounted &&
+          _ambientModeEnabled != PlaybackSettingsService.ambientMode) {
+        setState(
+          () => _ambientModeEnabled = PlaybackSettingsService.ambientMode,
+        );
+        if (_ambientModeEnabled) {
+          _extractAmbientPalette();
+          _startAmbientSampler();
+        } else {
+          _ambientSampleTimer?.cancel();
+        }
+      }
+    });
     _initSystemBrightnessAndVolume();
     _setupPipListener();
     _currentLink = widget.link;
+    if (_ambientModeEnabled) {
+      _extractAmbientPalette();
+      _startAmbientSampler();
+    }
     _playbackSessionId = 'vps_${widget.link.id}_${identityHashCode(this)}';
     GlobalPlaybackManager.instance.requestPlaybackAuthority(
       sessionId: _playbackSessionId!,
@@ -2053,7 +2439,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   void _skipRelativeFromBackground(Duration delta) {
     if (_isYouTube && _youtubeController != null) {
       final pos = _youtubeController!.value.position;
-      final dur = _effectiveTotalDuration ?? _youtubeController!.metadata.duration;
+      final dur =
+          _effectiveTotalDuration ?? _youtubeController!.metadata.duration;
       var target = pos + delta;
       if (target < Duration.zero) target = Duration.zero;
       if (dur > Duration.zero && target > dur) target = dur;
@@ -2082,15 +2469,33 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final isPlaying = (_isYouTube && _youtubeController != null)
         ? _youtubeController!.value.isPlaying
         : (_videoPlayerController?.value.isPlaying ?? false);
+    final pos = (_isYouTube && _youtubeController != null)
+        ? _youtubeController!.value.position
+        : (_videoPlayerController?.value.position ?? Duration.zero);
+    final dur = (_isYouTube && _youtubeController != null)
+        ? _youtubeController!.metadata.duration
+        : (_videoPlayerController?.value.duration ?? Duration.zero);
+    final subtitleText = _currentLink.userName.trim().isNotEmpty
+        ? _currentLink.userName.trim()
+        : (_currentLink.category.isNotEmpty && _currentLink.category != 'Other'
+              ? _currentLink.category
+              : (isPlaying ? "Playing in background" : "Paused"));
 
     MediaNotificationService.showMediaNotification(
-      title: _currentLink.title.isNotEmpty ? _currentLink.title : "Background Media Player",
-      subtitle: isPlaying ? "Playing in background" : "Paused",
+      title: _currentLink.cleanTitle.isNotEmpty
+          ? _currentLink.cleanTitle
+          : "CNEVOZ Player",
+      subtitle: subtitleText,
       isPlaying: isPlaying,
       thumbnailUrl: _currentLink.thumbnailUrl,
+      position: pos,
+      duration: dur,
       onRewind10: () {
         if (!mounted) return;
         _skipRelativeFromBackground(const Duration(seconds: -10));
+        Future.delayed(const Duration(milliseconds: 120), () {
+          if (mounted) _updateBackgroundMediaNotification();
+        });
       },
       onPlayPause: () {
         if (!mounted) return;
@@ -2102,6 +2507,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       onForward10: () {
         if (!mounted) return;
         _skipRelativeFromBackground(const Duration(seconds: 10));
+        Future.delayed(const Duration(milliseconds: 120), () {
+          if (mounted) _updateBackgroundMediaNotification();
+        });
+      },
+      onSeekTo: (target) {
+        if (!mounted) return;
+        _safeSeekTo(target, dur);
+        Future.delayed(const Duration(milliseconds: 120), () {
+          if (mounted) _updateBackgroundMediaNotification();
+        });
       },
       onStop: () {
         if (!mounted) return;
@@ -2179,6 +2594,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   void _stopAndDisposeImmediately() {
     _playerToastTimer?.cancel();
+    _bufferingStallTimer?.cancel();
+    _doubleTapSeekDebounceTimer?.cancel();
+    _ambientSampleTimer?.cancel();
     _resumePromptTimer?.cancel();
     _saveCurrentWatchPosition();
     try {
@@ -2189,13 +2607,32 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _disposeControllers();
   }
 
+  void _onAmbientModeChanged() {
+    if (!mounted) return;
+    final newVal = PlaybackSettingsService.ambientMode;
+    if (_ambientModeEnabled != newVal) {
+      setState(() => _ambientModeEnabled = newVal);
+      if (newVal) {
+        _extractAmbientPalette();
+        _startAmbientSampler();
+      } else {
+        _ambientSampleTimer?.cancel();
+      }
+    }
+  }
+
   @override
   void dispose() {
+    PlaybackSettingsService.ambientModeNotifier.removeListener(
+      _onAmbientModeChanged,
+    );
+    _ambientPaletteNotifier.dispose();
     _fullScreenNotifier.dispose();
     _desktopKeyboardFocusNode.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _pipModeUnsubscribe?.call();
     _pipActionUnsubscribe?.call();
+    _ambientSampleTimer?.cancel();
     _resumePromptTimer?.cancel();
     _doubleTapTimer?.cancel();
     _cancelCountdown();
@@ -2458,6 +2895,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       referer = 'https://hdmovieschannel.com/';
     } else if (lower.contains('kiwi') || lower.contains('hotpic')) {
       referer = 'https://hotpic2.cc/';
+    } else if (lower.contains('mydesi')) {
+      referer = 'https://mydesi.net/';
     } else if (lower.contains('pvtcdn') || lower.contains('desi49')) {
       referer = 'https://www.desi49.nl/';
     } else if (lower.contains('luluvido') || lower.contains('tnmr.org')) {
@@ -2519,7 +2958,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final controller = WebViewController();
     if (!kIsWeb && Platform.isAndroid) {
       try {
-        (controller.platform as dynamic).setMediaPlaybackRequiresUserGesture(false);
+        (controller.platform as dynamic).setMediaPlaybackRequiresUserGesture(
+          false,
+        );
       } catch (_) {}
     }
     controller
@@ -2562,17 +3003,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _wasBuffering = false;
 
   String? _playerToastMessage;
+  IconData _playerToastIcon = Icons.hd_rounded;
+  Color _playerToastColor = Colors.amberAccent;
   bool _showPlayerToast = false;
   Timer? _playerToastTimer;
 
   void _showInPlayerToast(
     String message, {
     Duration duration = const Duration(seconds: 3),
+    IconData? icon,
+    Color? accentColor,
   }) {
     _playerToastTimer?.cancel();
     if (!mounted) return;
     setState(() {
       _playerToastMessage = message;
+      _playerToastIcon = icon ?? Icons.hd_rounded;
+      _playerToastColor = accentColor ?? Colors.amberAccent;
       _showPlayerToast = true;
     });
     _playerToastTimer = Timer(duration, () {
@@ -2585,6 +3032,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   int _bufferingEventCount = 0;
   DateTime? _lastBufferingEventTime;
   bool _hasAutoSwitchedLowQuality = false;
+  bool _isRecoveringHdStream = false;
+  Timer? _bufferingStallTimer;
 
   void _onVideoUpdate() {
     if (_videoPlayerController == null || !mounted) return;
@@ -2629,7 +3078,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _maybeShowResumePrompt();
     }
 
-    if (_showResumePrompt && _savedResumePositionMs > 0 && value.isInitialized) {
+    if (_showResumePrompt &&
+        _savedResumePositionMs > 0 &&
+        value.isInitialized) {
       final durMs = value.duration.inMilliseconds;
       if (durMs > 0 && _savedResumePositionMs >= (durMs - 5000)) {
         _dismissResumePrompt();
@@ -2717,7 +3168,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // Video finished playing -> Trigger AutoPlay Next if enabled
-    final livePos = AppMediaKitVideoPlayer.getLivePosition(_videoPlayerController);
+    final livePos = AppMediaKitVideoPlayer.getLivePosition(
+      _videoPlayerController,
+    );
     final pos = (livePos != null && livePos > Duration.zero)
         ? livePos
         : value.position;
@@ -2746,14 +3199,26 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         !value.isBuffering &&
         !_userPaused) {
       _wasBuffering = false;
+      _bufferingStallTimer?.cancel();
       if (!_videoPlayerController!.value.isPlaying) {
         _videoPlayerController!.play();
       }
-    } else if (value.isBuffering) {
+    } else if (value.isBuffering && value.isInitialized && !_userPaused) {
       if (!_wasBuffering) {
         _wasBuffering = true;
         _handleLowNetworkBuffering();
+        _bufferingStallTimer?.cancel();
+        _bufferingStallTimer = Timer(const Duration(seconds: 7), () {
+          if (mounted &&
+              _wasBuffering &&
+              !_userPaused &&
+              !_hasAutoSwitchedLowQuality) {
+            _recoverHdStreamFromBuffering();
+          }
+        });
       }
+    } else if (!value.isBuffering) {
+      _bufferingStallTimer?.cancel();
     }
   }
 
@@ -2767,19 +3232,156 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
     _lastBufferingEventTime = now;
 
-    // Gentle toast if persistent network buffer delay is detected without disposing active controller
-    if (_bufferingEventCount >= 4 && !_hasAutoSwitchedLowQuality) {
+    if (_bufferingEventCount >= 3 && !_hasAutoSwitchedLowQuality) {
+      _recoverHdStreamFromBuffering();
+    }
+  }
+
+  Future<void> _recoverHdStreamFromBuffering() async {
+    if (_isRecoveringHdStream || _hasAutoSwitchedLowQuality || !mounted) return;
+    final origLower = _currentLink.originalUrl.toLowerCase();
+    final isHd =
+        _currentHdMediaItem != null ||
+        _currentLink.id.startsWith("hd_") ||
+        _currentLink.id.contains("hdhub") ||
+        origLower.contains("hubcloud") ||
+        origLower.contains("hubdrive");
+
+    if (!isHd) {
       _hasAutoSwitchedLowQuality = true;
       _showInPlayerToast(
         "⚡ Network buffer optimization active (Smoothing stream)",
         duration: const Duration(seconds: 3),
       );
+      return;
+    }
+
+    _isRecoveringHdStream = true;
+    _hasAutoSwitchedLowQuality = true;
+
+    try {
+      final resumePos =
+          AppMediaKitVideoPlayer.getLivePosition(_videoPlayerController) ??
+          _videoPlayerController?.value.position ??
+          Duration.zero;
+      final currentPlayingUrl = _currentLink.extractedMp4Url;
+
+      final epLabel = _currentHdEpisode != null
+          ? " - ${_currentHdEpisode!.title}"
+          : "";
+      final targetTitle =
+          "${_currentHdMediaItem?.cleanTitle ?? _currentLink.title}$epLabel ($_selectedQuality)";
+
+      final availableHd = _getAvailableHdQualities();
+      final matchOpt = availableHd
+          .where(
+            (q) =>
+                q.quality.toLowerCase() == _selectedQuality.toLowerCase() ||
+                q.url == _currentLink.originalUrl,
+          )
+          .firstOrNull;
+      final targetUrl = matchOpt?.url ?? _currentLink.originalUrl;
+
+      // 1. Check pre-resolved backup CDNs (e.g. R2 / Google CDN / GPDL instead of PixelDrain)
+      final backups = HdMoviesService.instance.getBackupStreams(
+        targetUrl,
+        title: targetTitle,
+        excludeUrl: currentPlayingUrl,
+      );
+
+      String? nextStreamUrl = backups.isNotEmpty ? backups.first : null;
+
+      // 2. If no cached backup, try resolving an alternative quality/server (preferring 720p/480p for smoother playback)
+      if (nextStreamUrl == null && availableHd.isNotEmpty) {
+        final altQualities = availableHd
+            .where(
+              (q) => q.quality.toLowerCase() != _selectedQuality.toLowerCase(),
+            )
+            .toList();
+        if (altQualities.isNotEmpty) {
+          // Prefer 720p or 480p to eliminate buffering
+          final smootherOpt = altQualities.firstWhere(
+            (q) => q.quality.contains('720') || q.quality.contains('480'),
+            orElse: () => altQualities.first,
+          );
+          final resolvedAlt = await HdMoviesService.instance
+              .resolvePlayableStreamUrl(
+                smootherOpt.url,
+                title:
+                    "${_currentHdMediaItem?.cleanTitle ?? _currentLink.title}$epLabel (${smootherOpt.quality})",
+                serverUrls: smootherOpt.serverUrls,
+              );
+          if (resolvedAlt != null &&
+              resolvedAlt.isNotEmpty &&
+              resolvedAlt != currentPlayingUrl) {
+            nextStreamUrl = resolvedAlt;
+            if (mounted) {
+              setState(() => _selectedQuality = smootherOpt.quality);
+            }
+          }
+        }
+      }
+
+      if (nextStreamUrl != null &&
+          nextStreamUrl.isNotEmpty &&
+          nextStreamUrl != currentPlayingUrl &&
+          mounted) {
+        _showInPlayerToast(
+          "⚡ Buffering detected — switching to faster server",
+          duration: const Duration(seconds: 3),
+        );
+        _healLinkWithWorkingUrl(nextStreamUrl);
+        await _tryPlay(nextStreamUrl, startAtPosition: resumePos);
+      } else if (mounted) {
+        _showInPlayerToast(
+          "⚡ Network buffer optimization active (Smoothing stream)",
+          duration: const Duration(seconds: 3),
+        );
+      }
+    } catch (e) {
+      debugPrint("HD buffering recovery error: $e");
+    } finally {
+      _isRecoveringHdStream = false;
     }
   }
 
+  bool _isNonVideoImageLink(LinkModel l) {
+    if (l.isImage) return true;
+    final cat = l.category.trim().toLowerCase();
+    if (cat == 'image' ||
+        cat == 'images' ||
+        cat == 'photo' ||
+        cat == 'photos') {
+      return true;
+    }
+    final url =
+        (l.extractedMp4Url?.isNotEmpty == true
+                ? l.extractedMp4Url!
+                : l.originalUrl)
+            .toLowerCase()
+            .split('?')
+            .first;
+    return url.endsWith('.jpg') ||
+        url.endsWith('.jpeg') ||
+        url.endsWith('.png') ||
+        url.endsWith('.webp') ||
+        url.endsWith('.gif') ||
+        url.endsWith('.bmp') ||
+        url.endsWith('.heic') ||
+        url.endsWith('.avif');
+  }
+
   LinkModel? _getNextRecommendedLink() {
+    final bool block18Plus =
+        PlaybackSettingsService.hideAllApp18Plus ||
+        PlaybackSettingsService.hidePlugins18Plus ||
+        (!ContentFilterUtil.is18PlusLink(_currentLink) &&
+            PlaybackSettingsService.filterPublicFeed18Plus);
     for (final r in _cachedRecommendations) {
-      if (r.id != _currentLink.id && r.originalUrl != _currentLink.originalUrl) {
+      if (_isNonVideoImageLink(r)) continue;
+      if (block18Plus && ContentFilterUtil.is18PlusLink(r)) continue;
+      if (r.id != _currentLink.id &&
+          r.originalUrl != _currentLink.originalUrl) {
         return r;
       }
     }
@@ -2787,14 +3389,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   bool _hasNextVideo() {
-    return _playlistIndex + 1 < _playlist.length ||
+    return _getNextHdEpisode() != null ||
+        _playlistIndex + 1 < _playlist.length ||
         _getNextRecommendedLink() != null;
   }
 
-  /// Plays the next video in the playlist, or falls back to the top recommended video
+  /// Plays the next HD episode, playlist video, or top recommended video
   void _playNext() {
     _cancelCountdown();
     if (_isAutoNextPending) return;
+
+    final nextHdEp = _getNextHdEpisode();
+    if (nextHdEp != null) {
+      _playHdEpisode(nextHdEp);
+      return;
+    }
 
     final nextIndex = _playlistIndex + 1;
     if (nextIndex >= _playlist.length) {
@@ -3834,20 +4443,61 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
   }
 
-  /// Creates a unified ChewieController with systematic YouTube custom controls
-  ChewieController _createChewieController(
-    VideoPlayerController controller, {
-    Duration? startAt,
-    bool autoPlay = true,
-  }) {
+  Widget _buildAppChewieControls({ChewieController? chewieController}) {
     final hasPrev = _playlistIndex > 0;
-    final hasNext = _hasNextVideo() ||
+    final hasNext =
+        _hasNextVideo() ||
         _playlist.length > 1 ||
         _isFrameXTVMedia ||
         _isPimpbunnyLink ||
         _currentLink.id.contains('hotpic') ||
         _currentLink.id.startsWith('kb_');
 
+    return AppChewieControls(
+      chewieController: chewieController,
+      hasPrevious: hasPrev,
+      hasNext: hasNext,
+      onPrevious: hasPrev ? () => _playAtIndex(_playlistIndex - 1) : null,
+      onNext: hasNext ? _playNext : null,
+      isAutoPlayNext: PlaybackSettingsService.autoPlayNext,
+      onToggleAutoPlayNext: () {
+        _showInPlayerToast(
+          PlaybackSettingsService.autoPlayNext
+              ? "AutoPlay Next: ON ⚡"
+              : "AutoPlay Next: OFF",
+        );
+      },
+      onOptionsPressed: () => _showPlayerSettingsModal(context),
+      fallbackDuration: _effectiveTotalDuration,
+      currentQuality: _selectedQuality,
+      currentSpeed: _currentPlaybackSpeed,
+      onSpeedPressed: () => _showSpeedSelector(context),
+      onQualityPressed: _parsedQualities.isNotEmpty
+          ? () => _showQualitySelector(context)
+          : null,
+      onPipPressed: () async {
+        final ok = await PipService.enterPip();
+        if (!ok) {
+          _showInPlayerToast("PiP mode not supported on this device");
+        }
+      },
+      serverNotifier: _isFrameXTVMedia ? _frameXtvActiveServerNotifier : null,
+      serverName: _isFrameXTVMedia
+          ? (_frameXtvActiveServer ??
+                FrameXTVStreamExtractor.defaultServer.name)
+          : null,
+      onServerPressed: _isFrameXTVMedia
+          ? () => _showFrameXTVServerSelector(context)
+          : null,
+    );
+  }
+
+  /// Creates a unified ChewieController with systematic YouTube custom controls
+  ChewieController _createChewieController(
+    VideoPlayerController controller, {
+    Duration? startAt,
+    bool autoPlay = true,
+  }) {
     return ChewieController(
       videoPlayerController: controller,
       aspectRatio: null,
@@ -3857,46 +4507,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       allowFullScreen: true,
       allowedScreenSleep: false,
       allowPlaybackSpeedChanging: true,
-      customControls: AppChewieControls(
-        hasPrevious: hasPrev,
-        hasNext: hasNext,
-        onPrevious: hasPrev ? () => _playAtIndex(_playlistIndex - 1) : null,
-        onNext: hasNext ? _playNext : null,
-        isAutoPlayNext: PlaybackSettingsService.autoPlayNext,
-        onToggleAutoPlayNext: () {
-          _showInPlayerToast(
-            PlaybackSettingsService.autoPlayNext
-                ? "AutoPlay Next: ON ⚡"
-                : "AutoPlay Next: OFF",
-          );
-        },
-        onOptionsPressed: () => _showPlayerSettingsModal(context),
-        fallbackDuration: _effectiveTotalDuration,
-        currentQuality: _selectedQuality,
-        currentSpeed: _currentPlaybackSpeed,
-        onSpeedPressed: () => _showSpeedSelector(context),
-        onQualityPressed: _parsedQualities.isNotEmpty
-            ? () => _showQualitySelector(context)
-            : null,
-        onPipPressed: () async {
-          final ok = await PipService.enterPip();
-          if (!ok) {
-            _showInPlayerToast("PiP mode not supported on this device");
-          }
-        },
-        serverNotifier: _isFrameXTVMedia ? _frameXtvActiveServerNotifier : null,
-        serverName: _isFrameXTVMedia
-            ? (_frameXtvActiveServer ??
-                  FrameXTVStreamExtractor.defaultServer.name)
-            : null,
-        onServerPressed: _isFrameXTVMedia
-            ? () => _showFrameXTVServerSelector(context)
-            : null,
-      ),
+      customControls: _buildAppChewieControls(),
       deviceOrientationsOnEnterFullScreen: null,
-      deviceOrientationsAfterFullScreen: const [
-        DeviceOrientation.portraitUp,
-      ],
+      deviceOrientationsAfterFullScreen: const [DeviceOrientation.portraitUp],
       routePageBuilder:
           (context, animation, secondaryAnimation, controllerProvider) {
             return _buildFullScreenRoute(
@@ -3995,7 +4608,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         }
         _showInPlayerToast("🎬 Quality set to: ${option.quality}");
         _restoreFullScreenIfNeeded();
-        if (_pendingResumeSeekTarget != null && controller.value.isInitialized) {
+        if (_pendingResumeSeekTarget != null &&
+            controller.value.isInitialized) {
           final target = _pendingResumeSeekTarget!;
           _pendingResumeSeekTarget = null;
           _safeSeekTo(target);
@@ -4079,7 +4693,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         }
         _showInPlayerToast("🎬 Quality set to: $label");
         _restoreFullScreenIfNeeded();
-        if (_pendingResumeSeekTarget != null && controller.value.isInitialized) {
+        if (_pendingResumeSeekTarget != null &&
+            controller.value.isInitialized) {
           final target = _pendingResumeSeekTarget!;
           _pendingResumeSeekTarget = null;
           _safeSeekTo(target);
@@ -4218,7 +4833,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         }
         _showInPlayerToast("🎬 Quality set to: $label");
         _restoreFullScreenIfNeeded();
-        if (_pendingResumeSeekTarget != null && controller.value.isInitialized) {
+        if (_pendingResumeSeekTarget != null &&
+            controller.value.isInitialized) {
           final target = _pendingResumeSeekTarget!;
           _pendingResumeSeekTarget = null;
           _safeSeekTo(target);
@@ -4387,7 +5003,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         !lowerEffectiveUrl.contains('surify.online')) {
       effectiveUrl =
           '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
-      debugPrint('ÃƒÂ°Ã…Â¸Ã¢â‚¬ÂÃ¢â‚¬â„¢ PH CF-Gate: Wrapped stream through Cloudflare Worker');
+      debugPrint(
+        'ÃƒÂ°Ã…Â¸Ã¢â‚¬ÂÃ¢â‚¬â„¢ PH CF-Gate: Wrapped stream through Cloudflare Worker',
+      );
     }
 
     // ÃƒÂ°Ã…Â¸Ã¢â‚¬ÂÃ¢â‚¬â„¢ IndianSexStories CF Worker Hard Gate
@@ -4763,7 +5381,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _checkAndSyncRealDuration(controller.value.duration);
         }
         _restoreFullScreenIfNeeded();
-        if (_pendingResumeSeekTarget != null && controller.value.isInitialized) {
+        if (_pendingResumeSeekTarget != null &&
+            controller.value.isInitialized) {
           final target = _pendingResumeSeekTarget!;
           _pendingResumeSeekTarget = null;
           _safeSeekTo(target);
@@ -4853,6 +5472,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   Future<void> _initializePlayer() async {
     if (!mounted) return;
+    _ambientSampleTimer?.cancel();
     _resumePromptTimer?.cancel();
     _resumePromptTimer = null;
     _resumePromptDismissedForSession = false;
@@ -5263,8 +5883,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       );
 
       // Check cached detail first
-      final cachedDetail =
-          PimpbunnyService.instance.getCachedDetail(originalUrl);
+      final cachedDetail = PimpbunnyService.instance.getCachedDetail(
+        originalUrl,
+      );
       if (cachedDetail != null && cachedDetail.qualities.isNotEmpty) {
         _parsedQualities.clear();
         _parsedQualities.addAll(cachedDetail.qualities);
@@ -5282,8 +5903,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _isValidDirectMediaUrl(candidateStream, originalUrl)) {
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering PimpBunny HD stream...");
-        final ok =
-            await _tryPlay(candidateStream, startAtPosition: startPosition);
+        final ok = await _tryPlay(
+          candidateStream,
+          startAtPosition: startPosition,
+        );
         if (ok) {
           _healLinkWithWorkingUrl(candidateStream);
           return;
@@ -5297,8 +5920,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         _pbRelayPageUrl = originalUrl;
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering PimpBunny relay stream...");
-        final ok =
-            await _tryPlay(candidateStream, startAtPosition: startPosition);
+        final ok = await _tryPlay(
+          candidateStream,
+          startAtPosition: startPosition,
+        );
         if (ok) {
           _healLinkWithWorkingUrl(candidateStream);
           return;
@@ -5348,8 +5973,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 res.extractedMp4Url!.isNotEmpty) {
               resolvedUrl = res.extractedMp4Url;
             }
-            if (res.relayQualities != null &&
-                res.relayQualities!.isNotEmpty) {
+            if (res.relayQualities != null && res.relayQualities!.isNotEmpty) {
               resolvedQualities = res.relayQualities;
             }
           }
@@ -5371,7 +5995,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (ok) return;
 
         // If direct stream failed, try the Go relay as fallback
-        final relayFallback = _pbRelayUrl ??
+        final relayFallback =
+            _pbRelayUrl ??
             PimpbunnyService.instance.cachedRelayUrl(originalUrl) ??
             BackendExtractorService.buildPimpBunnyRelayUrl(originalUrl);
         if (relayFallback.isNotEmpty && relayFallback != resolvedUrl) {
@@ -5484,7 +6109,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             .firstOrNull;
 
         final targetUrl = matchOpt?.url ?? originalUrl;
-        final serverUrls = matchOpt?.serverUrls ?? [targetUrl];
+        final serverUrls = <String>{
+          ...(matchOpt?.serverUrls ?? [targetUrl]),
+          for (final q in availableHd) ...[
+            if (q.url.isNotEmpty) q.url,
+            ...q.serverUrls,
+          ],
+        }.toList();
 
         final resolvedUrl = await hdService.resolvePlayableStreamUrl(
           targetUrl,
@@ -7643,8 +8274,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   left: Radius.circular(20),
                 ),
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 8,
+                  ),
                   child: Row(
                     children: [
                       Icon(
@@ -7658,14 +8291,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        isLiked ? "Liked" : "Like",
+                        _currentLink.likes > 0
+                            ? "${isLiked ? 'Liked' : 'Like'} • ${NumberFormat.compact().format(_currentLink.likes)}"
+                            : (isLiked ? "Liked" : "Like"),
                         style: TextStyle(
                           color: isLiked
                               ? const Color(0xFFEF4444)
                               : AppColors.textPrimary,
                           fontSize: 12,
-                          fontWeight:
-                              isLiked ? FontWeight.w800 : FontWeight.w600,
+                          fontWeight: isLiked
+                              ? FontWeight.w800
+                              : FontWeight.w600,
                         ),
                       ),
                     ],
@@ -7686,9 +8322,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   });
                   if (_isDisliked) {
                     if (isLiked) {
-                      context
-                          .read<LikedVideosProvider>()
-                          .toggleLike(authUser.uid, _currentLink);
+                      context.read<LikedVideosProvider>().toggleLike(
+                        authUser.uid,
+                        _currentLink,
+                      );
                     }
                     _showInPlayerToast("Disliked video 👎");
                   } else {
@@ -7699,8 +8336,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   right: Radius.circular(20),
                 ),
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 8,
+                  ),
                   child: Icon(
                     _isDisliked
                         ? Icons.thumb_down_alt_rounded
@@ -7718,6 +8357,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       },
     );
   }
+
   Widget _buildActionButton({
     required IconData icon,
     required String label,
@@ -7726,7 +8366,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     Gradient? gradient,
     bool isActive = false,
   }) {
-    final themeColor = color ?? (isActive ? AppColors.primary : AppColors.textPrimary);
+    final themeColor =
+        color ?? (isActive ? AppColors.primary : AppColors.textPrimary);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -7739,12 +8380,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           decoration: BoxDecoration(
             gradient: gradient,
             color: gradient == null
-                ? (isActive ? AppColors.primary.withValues(alpha: 0.16) : AppColors.cardBg)
+                ? (isActive
+                      ? AppColors.primary.withValues(alpha: 0.16)
+                      : AppColors.cardBg)
                 : null,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
               color: gradient == null
-                  ? (isActive ? AppColors.primary.withValues(alpha: 0.55) : AppColors.glassBorder)
+                  ? (isActive
+                        ? AppColors.primary.withValues(alpha: 0.55)
+                        : AppColors.glassBorder)
                   : Colors.transparent,
               width: isActive ? 1.5 : 1,
             ),
@@ -7752,7 +8397,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               BoxShadow(
                 color: gradient != null
                     ? AppColors.primary.withValues(alpha: 0.3)
-                    : (isActive ? AppColors.primary.withValues(alpha: 0.22) : AppColors.shadowColor),
+                    : (isActive
+                          ? AppColors.primary.withValues(alpha: 0.22)
+                          : AppColors.shadowColor),
                 blurRadius: gradient != null ? 6 : (isActive ? 5 : 3),
                 offset: const Offset(0, 1),
               ),
@@ -10271,14 +10918,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     final nameLower = rawName.toLowerCase();
-    if (lang == 'hi' || nameLower.contains('hindi') || rawName.contains('ÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â¤'))
+    if (lang == 'hi' ||
+        nameLower.contains('hindi') ||
+        rawName.contains('ÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â¤'))
       return 'Hindi';
     if (lang == 'en' || nameLower.contains('english')) return 'English';
     if (lang == 'te' ||
         nameLower.contains('telugu') ||
         rawName.contains('ÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â°'))
       return 'Telugu';
-    if (lang == 'ta' || nameLower.contains('tamil') || rawName.contains('ÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â®'))
+    if (lang == 'ta' ||
+        nameLower.contains('tamil') ||
+        rawName.contains('ÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â®'))
       return 'Tamil';
     if (lang == 'kn' ||
         nameLower.contains('kannada') ||
@@ -10464,6 +11115,53 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               _parsedAudioTracks.clear();
               _parsedAudioTracks.addAll(mediaKitAudioTracks);
             });
+          } else if (shouldSkipOverwrite && mounted) {
+            final mpvNonAuto = mediaKitAudioTracks
+                .where((t) => t.rawName != 'auto')
+                .toList();
+            if (mpvNonAuto.isNotEmpty) {
+              bool updated = false;
+              for (int i = 0; i < _parsedAudioTracks.length; i++) {
+                final existing = _parsedAudioTracks[i];
+                if (existing.rawName == 'auto') continue;
+                final exLang = _normalizeAudioLang(existing.language);
+                final exNameLang = _normalizeAudioLang(existing.displayName);
+                HlsAudioTrack? matchedMpv;
+                for (final m in mpvNonAuto) {
+                  final mLang = _normalizeAudioLang(m.language);
+                  final mNameLang = _normalizeAudioLang(m.displayName);
+                  if ((exLang.isNotEmpty &&
+                          (mLang == exLang || mNameLang == exLang)) ||
+                      (exNameLang.isNotEmpty &&
+                          (mLang == exNameLang || mNameLang == exNameLang))) {
+                    matchedMpv = m;
+                    break;
+                  }
+                }
+                if (matchedMpv == null && i < mpvNonAuto.length) {
+                  matchedMpv = mpvNonAuto[i];
+                }
+                if (matchedMpv != null &&
+                    (existing.trackIndex != matchedMpv.trackIndex ||
+                        existing.rawName != matchedMpv.rawName)) {
+                  _parsedAudioTracks[i] = HlsAudioTrack(
+                    rawName: matchedMpv.rawName,
+                    displayName: existing.displayName,
+                    language: existing.language.isNotEmpty
+                        ? existing.language
+                        : matchedMpv.language,
+                    uri: existing.uri,
+                    isDefault: existing.isDefault,
+                    trackIndex: matchedMpv.trackIndex,
+                    codec: existing.codec ?? matchedMpv.codec,
+                  );
+                  updated = true;
+                }
+              }
+              if (updated && mounted) {
+                setState(() {});
+              }
+            }
           }
         }
       }
@@ -10704,32 +11402,32 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             ).firstMatch(line);
             final isDef = line.contains('DEFAULT=YES');
 
-            if (uriMatch != null) {
-              String trackUri = uriMatch.group(1)!;
-              if (!trackUri.startsWith('http://') &&
-                  !trackUri.startsWith('https://')) {
-                final masterUri = Uri.parse(m3u8Url);
-                final pathSegments = List<String>.from(masterUri.pathSegments);
-                if (pathSegments.isNotEmpty) pathSegments.removeLast();
-                pathSegments.add(trackUri);
-                trackUri = masterUri
-                    .replace(pathSegments: pathSegments)
-                    .toString();
-              }
-              final rawName = nameMatch?.group(1) ?? '';
-              final lang = langMatch?.group(1) ?? '';
-              final displayName = _formatLanguageName(rawName, lang);
-
-              hlsAudioTracks.add(
-                HlsAudioTrack(
-                  rawName: rawName,
-                  displayName: displayName,
-                  language: lang,
-                  uri: trackUri,
-                  isDefault: isDef,
-                ),
-              );
+            String trackUri = uriMatch?.group(1) ?? m3u8Url;
+            if (trackUri.isNotEmpty &&
+                !trackUri.startsWith('http://') &&
+                !trackUri.startsWith('https://')) {
+              final masterUri = Uri.parse(m3u8Url);
+              final pathSegments = List<String>.from(masterUri.pathSegments);
+              if (pathSegments.isNotEmpty) pathSegments.removeLast();
+              pathSegments.add(trackUri);
+              trackUri = masterUri
+                  .replace(pathSegments: pathSegments)
+                  .toString();
             }
+            final rawName = nameMatch?.group(1) ?? '';
+            final lang = langMatch?.group(1) ?? '';
+            final displayName = _formatLanguageName(rawName, lang);
+
+            hlsAudioTracks.add(
+              HlsAudioTrack(
+                rawName: rawName,
+                displayName: displayName,
+                language: lang,
+                uri: trackUri,
+                isDefault: isDef,
+                trackIndex: hlsAudioTracks.length + 1,
+              ),
+            );
           } else if (line.contains('#EXT-X-MEDIA') &&
               line.contains('TYPE=SUBTITLES')) {
             final nameMatch = RegExp(
@@ -10861,10 +11559,174 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     return newLines.join('\n');
   }
 
+  String _normalizeAudioLang(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return '';
+    final s = raw.trim().toLowerCase();
+    if (s == 'hi' || s == 'hin' || s.contains('hindi')) return 'hi';
+    if (s == 'en' || s == 'eng' || s.contains('english')) return 'en';
+    if (s == 'ta' || s == 'tam' || s.contains('tamil')) return 'ta';
+    if (s == 'te' || s == 'tel' || s.contains('telugu')) return 'te';
+    if (s == 'kn' || s == 'kan' || s.contains('kannada')) return 'kn';
+    if (s == 'ml' || s == 'mal' || s.contains('malayalam')) return 'ml';
+    if (s == 'bn' ||
+        s == 'ben' ||
+        s.contains('bengali') ||
+        s.contains('bangla'))
+      return 'bn';
+    if (s == 'mr' || s == 'mar' || s.contains('marathi')) return 'mr';
+    if (s == 'pa' || s == 'pan' || s.contains('punjabi')) return 'pa';
+    if (s == 'ja' || s == 'jpn' || s.contains('japanese')) return 'ja';
+    if (s == 'ko' || s == 'kor' || s.contains('korean')) return 'ko';
+    if (s == 'es' || s == 'spa' || s.contains('spanish')) return 'es';
+    if (s == 'fr' || s == 'fre' || s == 'fra' || s.contains('french'))
+      return 'fr';
+    if (s == 'de' || s == 'ger' || s == 'deu' || s.contains('german'))
+      return 'de';
+    if (s == 'zh' || s == 'chi' || s == 'zho' || s.contains('chinese'))
+      return 'zh';
+    if (s == 'ar' || s == 'ara' || s.contains('arabic')) return 'ar';
+    return s;
+  }
+
   Future<void> _changeAudioTrack(HlsAudioTrack selectedTrack) async {
     if (_selectedAudioTrack == selectedTrack.displayName) return;
 
-    // ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 1. If this track has a distinct stream URL (e.g. FrameXTV multi-language stream) ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
+    final mpvPlayer = AppMediaKitVideoPlayer.getPlayer(_videoPlayerController);
+    if (mpvPlayer != null) {
+      mk.AudioTrack? targetTrack;
+      final currentAudioTracks = mpvPlayer.state.tracks.audio;
+      final nonAuto = currentAudioTracks
+          .where((t) => t.id != 'auto' && t.id != 'no')
+          .toList();
+
+      if (selectedTrack.rawName == "auto" ||
+          selectedTrack.displayName.contains("Auto")) {
+        targetTrack = mk.AudioTrack.auto();
+      } else {
+        // 1. Exact match by MPV track ID
+        for (final t in nonAuto) {
+          if (t.id == selectedTrack.rawName) {
+            targetTrack = t;
+            break;
+          }
+        }
+
+        // 2. Normalized language / title match (handles hi vs hin vs Hindi, en vs eng vs English)
+        if (targetTrack == null) {
+          final selLang = _normalizeAudioLang(selectedTrack.language);
+          final selNameLang = _normalizeAudioLang(selectedTrack.displayName);
+          final selRawLang = _normalizeAudioLang(selectedTrack.rawName);
+          for (final t in nonAuto) {
+            final tLang = _normalizeAudioLang(t.language);
+            final tTitleLang = _normalizeAudioLang(t.title);
+            final langMatch =
+                (selLang.isNotEmpty &&
+                    (tLang == selLang || tTitleLang == selLang)) ||
+                (selNameLang.isNotEmpty &&
+                    (tLang == selNameLang || tTitleLang == selNameLang)) ||
+                (selRawLang.isNotEmpty &&
+                    (tLang == selRawLang || tTitleLang == selRawLang));
+            final titleMatch =
+                t.title != null &&
+                t.title!.isNotEmpty &&
+                (t.title!.toLowerCase() ==
+                        selectedTrack.rawName.toLowerCase() ||
+                    t.title!.toLowerCase() ==
+                        selectedTrack.displayName.toLowerCase());
+            if (langMatch || titleMatch) {
+              targetTrack = t;
+              break;
+            }
+          }
+        }
+
+        // 3. Match by trackIndex or position in _parsedAudioTracks
+        if (targetTrack == null && nonAuto.length >= 2) {
+          final parsedIdx = selectedTrack.trackIndex;
+          if (parsedIdx != null) {
+            final matchIdx = parsedIdx - 1;
+            if (matchIdx >= 0 && matchIdx < nonAuto.length) {
+              targetTrack = nonAuto[matchIdx];
+            } else if (parsedIdx >= 0 && parsedIdx < nonAuto.length) {
+              targetTrack = nonAuto[parsedIdx];
+            }
+          }
+          if (targetTrack == null) {
+            final nonAutoParsed = _parsedAudioTracks
+                .where((t) => t.rawName != 'auto')
+                .toList();
+            final listIdx = nonAutoParsed.indexWhere(
+              (t) => t.displayName == selectedTrack.displayName,
+            );
+            if (listIdx >= 0 && listIdx < nonAuto.length) {
+              targetTrack = nonAuto[listIdx];
+            }
+          }
+        }
+      }
+
+      final hasDistinctFullStreamUrl =
+          selectedTrack.uri.isNotEmpty &&
+          selectedTrack.uri.startsWith('http') &&
+          selectedTrack.uri != _activePlayingDirectUrl;
+
+      // Instant 0ms native MPV track switch when MPV actually has multiple tracks and matched one
+      if (targetTrack != null &&
+          (nonAuto.length >= 2 || !hasDistinctFullStreamUrl)) {
+        await mpvPlayer.setAudioTrack(targetTrack);
+        if (mounted) {
+          setState(() {
+            _selectedAudioTrack = selectedTrack.displayName;
+          });
+          _showInPlayerToast(
+            "🎧 Audio switched to: ${selectedTrack.displayName}",
+          );
+        }
+        return;
+      }
+
+      // If this stream has a distinct URL (e.g. separate per-language FrameXTV stream), reload it
+      if (hasDistinctFullStreamUrl) {
+        final currentPosition = _isYouTube
+            ? (_youtubeController?.value.position ?? Duration.zero)
+            : (_videoPlayerController?.value.position ?? Duration.zero);
+
+        setState(() {
+          _selectedAudioTrack = selectedTrack.displayName;
+          _isInitializing = true;
+          _statusMessage =
+              "Switching audio language to ${selectedTrack.displayName}...";
+        });
+
+        _prepareForControllerSwitch();
+        _disposeControllers();
+
+        final ok = await _tryPlay(
+          selectedTrack.uri,
+          startAtPosition: currentPosition,
+        );
+        if (ok && mounted) {
+          setState(() {
+            _selectedAudioTrack = selectedTrack.displayName;
+            _isInitializing = false;
+          });
+          _showInPlayerToast(
+            "🎧 Audio language set to: ${selectedTrack.displayName}",
+          );
+        }
+        return;
+      }
+
+      // Stream genuinely only has 1 audio track in MPV and no alternate URL
+      if (nonAuto.length <= 1) {
+        _showInPlayerToast(
+          "⚠️ Current server stream has only 1 audio track — switch Server for multi-audio",
+        );
+        return;
+      }
+    }
+
+    // Fallback when mpvPlayer is null but track has a distinct stream URL
     if (selectedTrack.uri.isNotEmpty &&
         selectedTrack.uri.startsWith('http') &&
         selectedTrack.uri != _activePlayingDirectUrl) {
@@ -10897,76 +11759,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
       return;
     }
-
-    // ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 2. Instant Native MPV / MediaKit Audio Track Switch (Zero Buffering & Instant) ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
-    final mpvPlayer = AppMediaKitVideoPlayer.getPlayer(_videoPlayerController);
-    if (mpvPlayer != null) {
-      mk.AudioTrack? targetTrack;
-      if (selectedTrack.rawName == "auto" ||
-          selectedTrack.displayName.contains("Auto")) {
-        targetTrack = mk.AudioTrack.auto();
-      } else {
-        final currentAudioTracks = mpvPlayer.state.tracks.audio;
-        final nonAuto = currentAudioTracks
-            .where((t) => t.id != 'auto' && t.id != 'no')
-            .toList();
-
-        // 1. First priority: Exact match by MPV track ID
-        for (final t in currentAudioTracks) {
-          if (t.id == selectedTrack.rawName) {
-            targetTrack = t;
-            break;
-          }
-        }
-
-        // 2. Second priority: Match by index
-        if (targetTrack == null) {
-          final parsedIdx = selectedTrack.trackIndex;
-          if (parsedIdx != null) {
-            final matchIdx = parsedIdx - 1;
-            if (matchIdx >= 0 && matchIdx < nonAuto.length) {
-              targetTrack = nonAuto[matchIdx];
-            } else if (parsedIdx >= 0 && parsedIdx < nonAuto.length) {
-              targetTrack = nonAuto[parsedIdx];
-            }
-          }
-        }
-
-        // 3. Third priority: Match by language or title
-        if (targetTrack == null) {
-          for (final t in currentAudioTracks) {
-            if ((t.language != null &&
-                    t.language!.isNotEmpty &&
-                    t.language == selectedTrack.language) ||
-                (t.title != null &&
-                    t.title!.isNotEmpty &&
-                    (t.title == selectedTrack.rawName ||
-                        t.title == selectedTrack.displayName))) {
-              targetTrack = t;
-              break;
-            }
-          }
-        }
-
-        targetTrack ??= mk.AudioTrack(
-          selectedTrack.rawName,
-          selectedTrack.displayName,
-          selectedTrack.language,
-        );
-      }
-
-      await mpvPlayer.setAudioTrack(targetTrack);
-      if (mounted) {
-        setState(() {
-          _selectedAudioTrack = selectedTrack.displayName;
-        });
-        _showInPlayerToast(
-          "🎧 Audio switched to: ${selectedTrack.displayName}",
-        );
-      }
-      return;
-    }
-
     // ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 2. Fallback Controller Reinitialization (For Non-MediaKit controllers) ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     final currentPosition = _isYouTube
         ? (_youtubeController?.value.position ?? Duration.zero)
@@ -11056,13 +11848,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           });
           _showInPlayerToast("🎧 Audio set to: ${selectedTrack.displayName}");
           _restoreFullScreenIfNeeded();
-        if (_pendingResumeSeekTarget != null && controller.value.isInitialized) {
-          final target = _pendingResumeSeekTarget!;
-          _pendingResumeSeekTarget = null;
-          _safeSeekTo(target);
-          controller.play();
-        }
-        _maybeShowResumePrompt();
+          if (_pendingResumeSeekTarget != null &&
+              controller.value.isInitialized) {
+            final target = _pendingResumeSeekTarget!;
+            _pendingResumeSeekTarget = null;
+            _safeSeekTo(target);
+            controller.play();
+          }
+          _maybeShowResumePrompt();
         }
       } else {
         final String rawTargetStream = selectedTrack.uri.isNotEmpty
@@ -11104,13 +11897,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           });
           _showInPlayerToast("🎧 Audio set to: ${selectedTrack.displayName}");
           _restoreFullScreenIfNeeded();
-        if (_pendingResumeSeekTarget != null && controller.value.isInitialized) {
-          final target = _pendingResumeSeekTarget!;
-          _pendingResumeSeekTarget = null;
-          _safeSeekTo(target);
-          controller.play();
-        }
-        _maybeShowResumePrompt();
+          if (_pendingResumeSeekTarget != null &&
+              controller.value.isInitialized) {
+            final target = _pendingResumeSeekTarget!;
+            _pendingResumeSeekTarget = null;
+            _safeSeekTo(target);
+            controller.play();
+          }
+          _maybeShowResumePrompt();
         }
       }
     } catch (e) {
@@ -11127,6 +11921,326 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
       _initializePlayer();
     }
+  }
+
+  void _startAmbientSampler() {
+    _ambientSampleTimer?.cancel();
+    if (!_ambientModeEnabled) return;
+    _ambientSampleTimer = Timer.periodic(const Duration(milliseconds: 1400), (
+      _,
+    ) {
+      _sampleLiveVideoFrameColors();
+    });
+  }
+
+  Color _boostAmbientColor(
+    int rSum,
+    int gSum,
+    int bSum,
+    int count,
+    Color fallback,
+  ) {
+    if (count <= 0) return fallback;
+    final base = Color.fromARGB(
+      255,
+      rSum ~/ count,
+      gSum ~/ count,
+      bSum ~/ count,
+    );
+    final hsl = HSLColor.fromColor(base);
+    return hsl
+        .withSaturation((hsl.saturation * 1.45).clamp(0.48, 0.96))
+        .withLightness(hsl.lightness.clamp(0.40, 0.64))
+        .toColor();
+  }
+
+  void _apply4ZonePaletteFromRgba(ByteData byteData, int w, int h) {
+    Color sampleZone(int x0, int x1, int y0, int y1, Color fallback) {
+      int rSum = 0, gSum = 0, bSum = 0, count = 0;
+      for (int y = y0; y < y1; y++) {
+        for (int x = x0; x < x1; x++) {
+          final idx = (y * w + x) * 4;
+          if (idx + 3 >= byteData.lengthInBytes) continue;
+          final r = byteData.getUint8(idx);
+          final g = byteData.getUint8(idx + 1);
+          final b = byteData.getUint8(idx + 2);
+          final a = byteData.getUint8(idx + 3);
+          if (a < 40 || (r + g + b) < 34) continue;
+          rSum += r;
+          gSum += g;
+          bSum += b;
+          count++;
+        }
+      }
+      return _boostAmbientColor(rSum, gSum, bSum, count, fallback);
+    }
+
+    final cur = _ambientPaletteNotifier.value;
+    final left = sampleZone(
+      0,
+      (w * 0.34).round().clamp(1, w),
+      1,
+      (h - 1).clamp(2, h),
+      cur.left,
+    );
+    final right = sampleZone(
+      (w * 0.66).round().clamp(0, w - 1),
+      w,
+      1,
+      (h - 1).clamp(2, h),
+      cur.right,
+    );
+    final top = sampleZone(
+      (w * 0.2).round(),
+      (w * 0.8).round().clamp(1, w),
+      0,
+      (h * 0.35).round().clamp(1, h),
+      cur.top,
+    );
+    final bottom = sampleZone(
+      (w * 0.2).round(),
+      (w * 0.8).round().clamp(1, w),
+      (h * 0.65).round().clamp(0, h - 1),
+      h,
+      cur.bottom,
+    );
+    final center = sampleZone(
+      (w * 0.3).round(),
+      (w * 0.7).round().clamp(1, w),
+      (h * 0.25).round(),
+      (h * 0.75).round().clamp(1, h),
+      cur.accent,
+    );
+
+    if (mounted) {
+      _ambientPaletteNotifier.value = (
+        left: left,
+        right: right,
+        top: top,
+        bottom: bottom,
+        accent: center,
+      );
+    }
+  }
+
+  Future<void> _sampleLiveVideoFrameColors() async {
+    if (!_ambientModeEnabled || _isSamplingAmbientFrame || !mounted) return;
+    final ctrl = _videoPlayerController;
+    if (ctrl == null ||
+        !ctrl.value.isInitialized ||
+        !ctrl.value.isPlaying ||
+        ctrl.value.isBuffering) {
+      return;
+    }
+    final ro = _videoFrameBoundaryKey.currentContext?.findRenderObject();
+    if (ro is! RenderRepaintBoundary) return;
+
+    _isSamplingAmbientFrame = true;
+    try {
+      final image = await ro.toImage(pixelRatio: 0.05);
+      final w = image.width;
+      final h = image.height;
+      final byteData = await image.toByteData(format: ImageByteFormat.rawRgba);
+      image.dispose();
+      if (byteData == null || w < 4 || h < 4) return;
+
+      // Verify frame has real non-transparent pixels (SurfaceView textures may return 0 alpha)
+      int valid = 0;
+      for (int i = 0; i + 3 < byteData.lengthInBytes; i += 16) {
+        if (byteData.getUint8(i + 3) > 40 &&
+            (byteData.getUint8(i) +
+                    byteData.getUint8(i + 1) +
+                    byteData.getUint8(i + 2)) >
+                36) {
+          valid++;
+          if (valid >= 6) break;
+        }
+      }
+      if (valid >= 6) {
+        _apply4ZonePaletteFromRgba(byteData, w, h);
+      }
+    } catch (_) {
+    } finally {
+      _isSamplingAmbientFrame = false;
+    }
+  }
+
+  Future<void> _extractAmbientPalette() async {
+    if (!_ambientModeEnabled) return;
+    final rawThumb = _currentLink.thumbnailUrl.trim();
+    if (rawThumb.isEmpty) return;
+    final resolvedThumb = DomainResolverService.isHotPicUrl(rawThumb)
+        ? DomainResolverService.buildHotPicFullUrl(rawThumb)
+        : rawThumb;
+    if (_lastAmbientThumbUrl == resolvedThumb) return;
+    _lastAmbientThumbUrl = resolvedThumb;
+
+    try {
+      final headers = Map<String, String>.from(AppConstants.imageHeaders);
+      if (DomainResolverService.isHotPicUrl(resolvedThumb) ||
+          resolvedThumb.contains('kiwi')) {
+        headers['Referer'] = 'https://hotpic2.cc/';
+        headers['Origin'] = 'https://hotpic2.cc';
+      }
+      var resp = await http
+          .get(Uri.parse(resolvedThumb), headers: headers)
+          .timeout(const Duration(seconds: 5));
+      if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) {
+        final proxied = '&referer=';
+        resp = await http
+            .get(Uri.parse(proxied))
+            .timeout(const Duration(seconds: 5));
+      }
+      if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) return;
+
+      final codec = await instantiateImageCodec(
+        resp.bodyBytes,
+        targetWidth: 24,
+        targetHeight: 24,
+      );
+      final frame = await codec.getNextFrame();
+      final byteData = await frame.image.toByteData(
+        format: ImageByteFormat.rawRgba,
+      );
+      frame.image.dispose();
+      codec.dispose();
+      if (byteData != null) {
+        _apply4ZonePaletteFromRgba(byteData, 24, 24);
+      }
+    } catch (_) {}
+  }
+
+  /// Builds a live, saturated, GPU-blurred layer of the currently playing video
+  /// (works identically to YouTube Ambient Mode — reacts 100% live to every frame's colors).
+  Widget _buildLiveBlurredVideoLayer({
+    double blurSigma = 24.0,
+    double opacity = 0.85,
+  }) {
+    final ctrl = _videoPlayerController;
+    if (ctrl == null || !ctrl.value.isInitialized) {
+      return const SizedBox.shrink();
+    }
+    final ratio = _getVideoAspectRatio(ctrl, _currentLink);
+    return Opacity(
+      opacity: opacity,
+      child: ColorFiltered(
+        // Boost color vibrance slightly so ambient light pops cleanly
+        colorFilter: const ColorFilter.matrix(<double>[
+          1.25,
+          -0.12,
+          -0.12,
+          0,
+          8,
+          -0.12,
+          1.25,
+          -0.12,
+          0,
+          8,
+          -0.12,
+          -0.12,
+          1.25,
+          0,
+          8,
+          0,
+          0,
+          0,
+          1,
+          0,
+        ]),
+        child: ImageFiltered(
+          imageFilter: ImageFilter.blur(
+            sigmaX: blurSigma,
+            sigmaY: blurSigma,
+            tileMode: TileMode.clamp,
+          ),
+          child: FittedBox(
+            fit: BoxFit.cover,
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox(
+              width: 320 * ratio,
+              height: 320,
+              child: VideoPlayer(ctrl),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// YouTube-Style Outer Ambient Mode: live blurred video spilling smoothly outside the player
+  Widget _buildOuterAmbientBackdrop({required double height}) {
+    if (!_ambientModeEnabled) return const SizedBox.shrink();
+    final ctrl = _videoPlayerController;
+    final hasLiveVideo = ctrl != null && ctrl.value.isInitialized;
+
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: SizedBox(
+          height: height,
+          width: double.infinity,
+          child: ClipRect(
+            child: ShaderMask(
+              shaderCallback: (rect) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.white, Colors.white, Colors.transparent],
+                stops: [0.0, 0.48, 1.0],
+              ).createShader(rect),
+              blendMode: BlendMode.dstIn,
+              child: hasLiveVideo
+                  ? _buildLiveBlurredVideoLayer(blurSigma: 36.0, opacity: 0.62)
+                  : ValueListenableBuilder<
+                      ({
+                        Color left,
+                        Color right,
+                        Color top,
+                        Color bottom,
+                        Color accent,
+                      })
+                    >(
+                      valueListenable: _ambientPaletteNotifier,
+                      builder: (context, palette, _) => Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 950),
+                            decoration: BoxDecoration(
+                              gradient: RadialGradient(
+                                center: const Alignment(-0.45, -0.15),
+                                radius: 1.05,
+                                colors: [
+                                  palette.left.withValues(alpha: 0.36),
+                                  Colors.transparent,
+                                ],
+                              ),
+                            ),
+                          ),
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 950),
+                            decoration: BoxDecoration(
+                              gradient: RadialGradient(
+                                center: const Alignment(0.45, -0.15),
+                                radius: 1.05,
+                                colors: [
+                                  palette.right.withValues(alpha: 0.36),
+                                  Colors.transparent,
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPlayerWithOuterAmbient(Widget player) {
+    if (!_ambientModeEnabled) return player;
+    return player;
   }
 
   Widget _buildPlayerViewport() {
@@ -11404,6 +12518,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final screenSize = MediaQuery.of(context).size;
 
     final playerWidget = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onDoubleTap: () {},
       onLongPressStart: _onLongPressStart,
       onLongPressEnd: _onLongPressEnd,
       onDoubleTapDown: (details) => _onDoubleTapDown(details, screenSize.width),
@@ -11419,8 +12535,69 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         color: Colors.black,
         width: double.infinity,
         height: double.infinity,
-        alignment: Alignment.center,
-        child: Chewie(controller: _chewieController!),
+        child:
+            (_videoPlayerController != null &&
+                _videoPlayerController!.value.isInitialized)
+            ? Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Layer 1: Full-bleed Live Blurred Video Ambient Light (zero black borders)
+                  if (_ambientModeEnabled)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: RepaintBoundary(
+                          child: ClipRect(
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                _buildLiveBlurredVideoLayer(
+                                  blurSigma: 28.0,
+                                  opacity: 0.94,
+                                ),
+                                Container(
+                                  color: Colors.black.withValues(alpha: 0.16),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  // Layer 2: Crisp Sharp Video Frame at exact Aspect Ratio
+                  Center(
+                    child: AspectRatio(
+                      aspectRatio: _getVideoAspectRatio(
+                        _videoPlayerController,
+                        _currentLink,
+                      ),
+                      child: RepaintBoundary(
+                        key: _videoFrameBoundaryKey,
+                        child: VideoPlayer(_videoPlayerController!),
+                      ),
+                    ),
+                  ),
+                  // Keep ChewieState mounted offstage so chewie.enterFullScreen() & routePageBuilder work
+                  if (_chewieController != null)
+                    Offstage(
+                      offstage: true,
+                      child: SizedBox(
+                        width: 1,
+                        height: 1,
+                        child: Chewie(controller: _chewieController!),
+                      ),
+                    ),
+                  // Layer 3: Unblurred, Crisp Player Controls & Duration Timeline on top
+                  Positioned.fill(
+                    child: _buildAppChewieControls(
+                      chewieController: _chewieController,
+                    ),
+                  ),
+                ],
+              )
+            : RepaintBoundary(
+                key: _videoFrameBoundaryKey,
+                child: Chewie(controller: _chewieController!),
+              ),
       ),
     );
 
@@ -11653,28 +12830,36 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                   color: const Color(0xFFFFB300),
                                   size: 20,
                                   shadows: const [
-                                    Shadow(color: Colors.black45, blurRadius: 6),
+                                    Shadow(
+                                      color: Colors.black45,
+                                      blurRadius: 6,
+                                    ),
                                   ],
                                 ),
                                 Expanded(
                                   child: Padding(
-                                    padding:
-                                        const EdgeInsets.symmetric(vertical: 10),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 10,
+                                    ),
                                     child: Stack(
                                       alignment: Alignment.bottomCenter,
                                       children: [
                                         Container(
                                           width: 7,
                                           decoration: BoxDecoration(
-                                            color: Colors.white
-                                                .withValues(alpha: 0.15),
-                                            borderRadius:
-                                                BorderRadius.circular(4),
+                                            color: Colors.white.withValues(
+                                              alpha: 0.15,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
                                           ),
                                         ),
                                         FractionallySizedBox(
-                                          heightFactor:
-                                              _brightness.clamp(0.01, 1.0),
+                                          heightFactor: _brightness.clamp(
+                                            0.01,
+                                            1.0,
+                                          ),
                                           child: Container(
                                             width: 7,
                                             decoration: BoxDecoration(
@@ -11690,8 +12875,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                                   BorderRadius.circular(4),
                                               boxShadow: [
                                                 BoxShadow(
-                                                  color: const Color(0xFFFFB300)
-                                                      .withValues(alpha: 0.4),
+                                                  color: const Color(
+                                                    0xFFFFB300,
+                                                  ).withValues(alpha: 0.4),
                                                   blurRadius: 6,
                                                 ),
                                               ],
@@ -11777,28 +12963,33 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                   color: const Color(0xFF29B6F6),
                                   size: 20,
                                   shadows: const [
-                                    Shadow(color: Colors.black45, blurRadius: 6),
+                                    Shadow(
+                                      color: Colors.black45,
+                                      blurRadius: 6,
+                                    ),
                                   ],
                                 ),
                                 Expanded(
                                   child: Padding(
-                                    padding:
-                                        const EdgeInsets.symmetric(vertical: 10),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 10,
+                                    ),
                                     child: Stack(
                                       alignment: Alignment.bottomCenter,
                                       children: [
                                         Container(
                                           width: 7,
                                           decoration: BoxDecoration(
-                                            color: Colors.white
-                                                .withValues(alpha: 0.15),
-                                            borderRadius:
-                                                BorderRadius.circular(4),
+                                            color: Colors.white.withValues(
+                                              alpha: 0.15,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
                                           ),
                                         ),
                                         FractionallySizedBox(
-                                          heightFactor:
-                                              _volume.clamp(0.0, 1.0),
+                                          heightFactor: _volume.clamp(0.0, 1.0),
                                           child: Container(
                                             width: 7,
                                             decoration: BoxDecoration(
@@ -11814,8 +13005,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                                   BorderRadius.circular(4),
                                               boxShadow: [
                                                 BoxShadow(
-                                                  color: const Color(0xFF29B6F6)
-                                                      .withValues(alpha: 0.4),
+                                                  color: const Color(
+                                                    0xFF29B6F6,
+                                                  ).withValues(alpha: 0.4),
                                                   blurRadius: 6,
                                                 ),
                                               ],
@@ -11854,89 +13046,128 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               IgnorePointer(
                 child: AnimatedOpacity(
                   opacity: _showSwipeHUD ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 180),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.82),
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(
-                        color: Colors.amberAccent.withValues(alpha: 0.6),
-                        width: 1.2,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.5),
-                          blurRadius: 10,
-                          spreadRadius: 1,
+                  duration: const Duration(milliseconds: 140),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 10,
                         ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.24),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            width: 1.0,
+                          ),
+                        ),
+                        child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              _swipeHUDIcon,
-                              color: Colors.amberAccent,
-                              size: 24,
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _swipeHUDIcon,
+                                  color: Colors.white,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  _swipeHUDText,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.4,
+                                    shadows: [
+                                      Shadow(
+                                        color: Colors.black54,
+                                        blurRadius: 6,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 6),
-                            Text(
-                              _swipeHUDText,
-                              style: const TextStyle(
-                                color: Colors.amberAccent,
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.5,
+                            if (_swipeHUDSubtext.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                _swipeHUDSubtext,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.9),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  shadows: const [
+                                    Shadow(
+                                      color: Colors.black54,
+                                      blurRadius: 4,
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
+                            ],
+                            if (_dragTotalDuration > Duration.zero) ...[
+                              const SizedBox(height: 6),
+                              SizedBox(
+                                width: 130,
+                                height: 3,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(2),
+                                  child: LinearProgressIndicator(
+                                    value:
+                                        (_dragTargetPosition.inMilliseconds /
+                                                _dragTotalDuration
+                                                    .inMilliseconds)
+                                            .clamp(0.0, 1.0),
+                                    backgroundColor: Colors.white.withValues(
+                                      alpha: 0.2,
+                                    ),
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      AppColors.primaryLight,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
-                        if (_swipeHUDSubtext.isNotEmpty) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            _swipeHUDSubtext,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
             if (_playerToastMessage != null)
               Positioned(
-                top: 10,
-                right: 10,
+                top: 12,
+                right: 12,
                 child: IgnorePointer(
                   child: AnimatedOpacity(
                     opacity: _showPlayerToast ? 1.0 : 0.0,
-                    duration: const Duration(milliseconds: 280),
+                    duration: const Duration(milliseconds: 240),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
+                        horizontal: 12,
+                        vertical: 7,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.82),
-                        borderRadius: BorderRadius.circular(14),
+                        color: Colors.black.withValues(alpha: 0.86),
+                        borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color: Colors.amberAccent.withValues(alpha: 0.85),
+                          color: _playerToastColor.withValues(alpha: 0.75),
                           width: 1.0,
                         ),
-                        boxShadow: const [
+                        boxShadow: [
                           BoxShadow(
-                            color: Colors.black45,
+                            color: _playerToastColor.withValues(alpha: 0.18),
+                            blurRadius: 10,
+                            offset: const Offset(0, 2),
+                          ),
+                          const BoxShadow(
+                            color: Colors.black54,
                             blurRadius: 6,
                             offset: Offset(0, 2),
                           ),
@@ -11945,18 +13176,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
-                            Icons.hd_rounded,
-                            color: Colors.amberAccent,
-                            size: 15,
+                          Icon(
+                            _playerToastIcon,
+                            color: _playerToastColor,
+                            size: 16,
                           ),
-                          const SizedBox(width: 5),
+                          const SizedBox(width: 6),
                           Text(
                             _playerToastMessage!,
                             style: const TextStyle(
                               color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 11.5,
+                              letterSpacing: 0.2,
                             ),
                           ),
                         ],
@@ -12075,14 +13307,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                   children: [
                                     Icon(
                                       Icons.replay_rounded,
-                                      color: Colors.white.withValues(alpha: 0.9),
+                                      color: Colors.white.withValues(
+                                        alpha: 0.9,
+                                      ),
                                       size: 12.5,
                                     ),
                                     const SizedBox(width: 3),
                                     Text(
                                       "Start 1st",
                                       style: TextStyle(
-                                        color: Colors.white.withValues(alpha: 0.95),
+                                        color: Colors.white.withValues(
+                                          alpha: 0.95,
+                                        ),
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w600,
                                       ),
@@ -12115,8 +13351,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                   borderRadius: BorderRadius.circular(14),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: const Color(0xFFE50914)
-                                          .withValues(alpha: 0.45),
+                                      color: const Color(
+                                        0xFFE50914,
+                                      ).withValues(alpha: 0.45),
                                       blurRadius: 8,
                                       offset: const Offset(0, 1),
                                     ),
@@ -12252,9 +13489,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               // Do not auto-force fullscreen on landscape rotation for portrait videos
               // because portrait fullscreen locks to portraitUp and would immediately bounce back.
               if (!isPortraitVideo) {
-                FullscreenSystemUiHelper.enterFullscreen(
-                  isPortrait: false,
-                );
+                FullscreenSystemUiHelper.enterFullscreen(isPortrait: false);
                 _chewieController!.enterFullScreen();
               }
             }
@@ -12637,7 +13872,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       return;
     }
 
-    final isAlreadyAdded = linkProv.isLinkInRecentAdded(currentUserId, _currentLink);
+    final isAlreadyAdded = linkProv.isLinkInRecentAdded(
+      currentUserId,
+      _currentLink,
+    );
 
     if (isAlreadyAdded) {
       final matched = linkProv.findUserRecentLink(currentUserId, _currentLink);
@@ -12652,8 +13890,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       final cleanUrl = _currentLink.originalUrl.isNotEmpty
           ? _currentLink.originalUrl
           : (_currentLink.extractedMp4Url ?? '');
-      final streamUrl = _currentLink.extractedMp4Url ??
-          (_currentLink.originalUrl.isNotEmpty ? _currentLink.originalUrl : null);
+      final streamUrl =
+          _currentLink.extractedMp4Url ??
+          (_currentLink.originalUrl.isNotEmpty
+              ? _currentLink.originalUrl
+              : null);
 
       final newLink = LinkModel(
         id: 'saved_recent_${DateTime.now().millisecondsSinceEpoch}',
@@ -13343,7 +14584,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final bool showSavePrivateOption = widget.isTempPlayback;
     final creatorDisplayName = _getEffectiveCreatorName();
     final channelSubtitle = _getChannelSubtitle();
-    final bool isAddedToRecent = linkProvider.isLinkInRecentAdded(userId, _currentLink);
+    final bool isAddedToRecent = linkProvider.isLinkInRecentAdded(
+      userId,
+      _currentLink,
+    );
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 12.0),
@@ -14516,9 +15760,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     final isFrameXTV = _isFrameXTVMedia;
     final isPimpBunny = _isPimpbunnyLink;
+    final bool isCurrent18Plus = ContentFilterUtil.is18PlusLink(_currentLink);
+    final bool block18PlusRecs =
+        PlaybackSettingsService.hideAllApp18Plus ||
+        PlaybackSettingsService.hidePlugins18Plus ||
+        (!isCurrent18Plus && PlaybackSettingsService.filterPublicFeed18Plus);
 
     // Trigger dynamic PimpBunny recommendation fetch if playing a PimpBunny video
-    if (isPimpBunny &&
+    if (!block18PlusRecs &&
+        isPimpBunny &&
         _lastPimpBunnyRecVideoId != _currentLink.id &&
         !_isFetchingPimpBunnyRecs) {
       _lastPimpBunnyRecVideoId = _currentLink.id;
@@ -14538,7 +15788,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // Trigger dynamic KamaBaba recommendation fetch if playing a KamaBaba video
-    if (isKamaBaba &&
+    if (!block18PlusRecs &&
+        isKamaBaba &&
         _lastKamaBabaRecVideoId != _currentLink.id &&
         !_isFetchingKamaBabaRecs) {
       _lastKamaBabaRecVideoId = _currentLink.id;
@@ -14548,7 +15799,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // Trigger dynamic HotPic recommendation fetch if playing a HotPic video
-    if (isHotPic &&
+    if (!block18PlusRecs &&
+        isHotPic &&
         _lastHotPicRecVideoId != _currentLink.id &&
         !_isFetchingHotPicRecs) {
       _lastHotPicRecVideoId = _currentLink.id;
@@ -14558,7 +15810,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     final sessionKey =
-        '${_currentLink.id}_${_playlist.length}_${_kamaBabaFetchedRecs.length}_${_hotPicFetchedRecs.length}_${_pimpBunnyFetchedRecs.length}_${_frameXtvFetchedRecs.length}';
+        '${_currentLink.id}_${_playlist.length}_${_kamaBabaFetchedRecs.length}_${_hotPicFetchedRecs.length}_${_pimpBunnyFetchedRecs.length}_${_frameXtvFetchedRecs.length}_$block18PlusRecs';
     if (_cachedRecommendations.isEmpty ||
         _recommendationSessionKey != sessionKey) {
       _recommendationSessionKey = sessionKey;
@@ -14567,7 +15819,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       final allOtherVideos = linkProvider.allRawLinks
           .where(
             (l) =>
-                l.id != _currentLink.id && !_playlist.any((p) => p.id == l.id),
+                l.id != _currentLink.id &&
+                !_isNonVideoImageLink(l) &&
+                !_playlist.any((p) => p.id == l.id) &&
+                (!block18PlusRecs || !ContentFilterUtil.is18PlusLink(l)),
           )
           .fold<List<LinkModel>>([], (list, item) {
             if (!list.any((x) => x.id == item.id)) list.add(item);
@@ -14672,11 +15927,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         recList.addAll(otherVideos);
       }
 
-      _cachedRecommendations = recList.take(30).toList();
+      _cachedRecommendations = recList
+          .where(
+            (l) =>
+                !_isNonVideoImageLink(l) &&
+                (!block18PlusRecs || !ContentFilterUtil.is18PlusLink(l)),
+          )
+          .take(30)
+          .toList();
     }
 
     // Apply Filter Pills Selection
-    List<LinkModel> filteredVideos = List.from(_cachedRecommendations);
+    List<LinkModel> filteredVideos = _cachedRecommendations
+        .where(
+          (l) =>
+              !_isNonVideoImageLink(l) &&
+              (!block18PlusRecs || !ContentFilterUtil.is18PlusLink(l)),
+        )
+        .toList();
     final filter = _activeRecommendationFilter;
     if (filter == 'More Like This') {
       if (_frameXtvFetchedRecs.isNotEmpty) {
@@ -16453,7 +17721,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   onTap: () {
                     Navigator.pop(sheetContext);
                     final user = context.read<AuthProvider>().userModel;
-                    context.read<LinkProvider>().toggleBookmarkLink(user.uid, video);
+                    context.read<LinkProvider>().toggleBookmarkLink(
+                      user.uid,
+                      video,
+                    );
                     _showInPlayerToast("Saved to Bookmarks 📌");
                   },
                 ),
@@ -16864,7 +18135,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           title.toLowerCase() == 'hotpic video' ||
           title.toLowerCase() == 'streaming video' ||
           RegExp(r'^\d+[-_]video[-_]', caseSensitive: false).hasMatch(title) ||
-          RegExp(r'^Video\s+[a-zA-Z0-9_-]+$', caseSensitive: false).hasMatch(title);
+          RegExp(
+            r'^Video\s+[a-zA-Z0-9_-]+$',
+            caseSensitive: false,
+          ).hasMatch(title);
 
       if (!isGenericOrFilename) {
         return StringUtils.cleanMediaTitle(title);
@@ -16966,6 +18240,109 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   /// ðŸŽ¬ Web Series Recommendation Widget:
   /// Displays Episode Playlist, "Up Next" Episode shortcut, and other recommended Web Series
+  Future<void> _showHdEpisodeQualityPickerSheet(HdEpisodeItem episode) async {
+    HdEpisodeItem resolvedEp = episode;
+    if (resolvedEp.qualities.isEmpty) {
+      _showInPlayerToast("Fetching qualities for ${episode.title}...");
+      resolvedEp = await HdMoviesService.instance
+          .fetchEpisodeQualitiesViaHubLinks(episode);
+      if (!mounted) return;
+      if (_currentHdMediaItem != null && resolvedEp.qualities.isNotEmpty) {
+        final updatedEpisodes = _currentHdMediaItem!.episodes
+            .map(
+              (e) =>
+                  e.episodeNumber == resolvedEp.episodeNumber ? resolvedEp : e,
+            )
+            .toList();
+        setState(() {
+          _currentHdMediaItem = _currentHdMediaItem!.copyWith(
+            episodes: updatedEpisodes,
+          );
+        });
+      }
+    }
+
+    if (!mounted) return;
+    if (resolvedEp.qualities.isEmpty) {
+      _showInPlayerToast("No qualities found for ${resolvedEp.title}");
+      return;
+    }
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF141824),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                "EP ${resolvedEp.episodeNumber} • ${resolvedEp.title}",
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: resolvedEp.qualities.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (_, idx) {
+                    final q = resolvedEp.qualities[idx];
+                    return ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.1),
+                        ),
+                      ),
+                      tileColor: const Color(0xFF1C2233),
+                      leading: Icon(
+                        Icons.hd_rounded,
+                        color: AppColors.primaryLight,
+                      ),
+                      title: Text(
+                        q.quality,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      subtitle: Text(
+                        "${q.size} • ${q.sourceName}",
+                        style: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                      trailing: Icon(
+                        Icons.play_arrow_rounded,
+                        color: AppColors.primaryLight,
+                      ),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _playHdEpisode(resolvedEp, preferredQuality: q);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildHdSeriesRecommendations(
     BuildContext context,
     HdMoviesProvider hdProvider,
@@ -17053,17 +18430,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         ),
         const SizedBox(height: 10),
 
-        // 2. Up Next Banner (if next episode exists)
+        // 2. Up Next Banner (if next episode exists) — 1-tap in-place switch
         if (nextEp != null) ...[
           InkWell(
-            onTap: () {
-              _pausePlayerImmediately();
-              HdEpisodeQualitySheet.show(
-                context,
-                _currentHdMediaItem!,
-                initialEpisode: nextEp,
-              );
-            },
+            onTap: () => _playHdEpisode(nextEp),
             borderRadius: BorderRadius.circular(12),
             child: Container(
               padding: const EdgeInsets.all(12),
@@ -17124,6 +18494,29 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                 fontSize: 10.5,
                               ),
                             ),
+                            if (nextEp.qualities.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.greenAccent.withValues(
+                                    alpha: 0.16,
+                                  ),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: const Text(
+                                  "READY ⚡",
+                                  style: TextStyle(
+                                    color: Colors.greenAccent,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                         const SizedBox(height: 2),
@@ -17194,164 +18587,197 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             ),
           )
         else
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: episodes.length,
-            separatorBuilder: (ctx, ix) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              final ep = episodes[index];
-              final isCurrentPlaying = (ep.episodeNumber == currentEpNum);
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 360),
+            child: ListView.separated(
+              shrinkWrap: true,
+              physics: const BouncingScrollPhysics(),
+              itemCount: episodes.length,
+              separatorBuilder: (ctx, ix) => const SizedBox(height: 8),
+              itemBuilder: (context, index) {
+                final ep = episodes[index];
+                final isCurrentPlaying = (ep.episodeNumber == currentEpNum);
+                final isPrewarmed =
+                    !isCurrentPlaying && ep.qualities.isNotEmpty;
 
-              return InkWell(
-                onTap: () {
-                  _pausePlayerImmediately();
-                  HdEpisodeQualitySheet.show(
-                    context,
-                    _currentHdMediaItem!,
-                    initialEpisode: ep,
-                  );
-                },
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isCurrentPlaying
-                        ? AppColors.primary.withValues(
-                            alpha: ThemeProvider.isCurrentLight ? 0.12 : 0.18,
-                          )
-                        : (ThemeProvider.isCurrentLight
-                              ? AppColors.surface
-                              : AppColors.cardBg),
+                return RepaintBoundary(
+                  child: InkWell(
+                    onTap: () {
+                      if (!isCurrentPlaying) {
+                        _playHdEpisode(ep);
+                      }
+                    },
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isCurrentPlaying
-                          ? AppColors.primary
-                          : AppColors.glassBorder,
-                      width: isCurrentPlaying ? 1.5 : 1.0,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.shadowColor,
-                        blurRadius: 4,
-                        offset: const Offset(0, 1),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
                       ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      // Episode Number Box
-                      Container(
-                        width: 44,
-                        height: 38,
-                        decoration: BoxDecoration(
+                      decoration: BoxDecoration(
+                        color: isCurrentPlaying
+                            ? AppColors.primary.withValues(
+                                alpha: ThemeProvider.isCurrentLight
+                                    ? 0.12
+                                    : 0.18,
+                              )
+                            : (ThemeProvider.isCurrentLight
+                                  ? AppColors.surface
+                                  : AppColors.cardBg),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
                           color: isCurrentPlaying
                               ? AppColors.primary
-                              : AppColors.surfaceLight,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: isCurrentPlaying
-                                ? AppColors.primary
-                                : AppColors.glassBorder.withValues(alpha: 0.6),
-                          ),
+                              : AppColors.glassBorder,
+                          width: isCurrentPlaying ? 1.5 : 1.0,
                         ),
-                        child: Center(
-                          child: Text(
-                            "EP ${ep.episodeNumber}",
-                            style: TextStyle(
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.shadowColor,
+                            blurRadius: 4,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 38,
+                            decoration: BoxDecoration(
                               color: isCurrentPlaying
-                                  ? Colors.white
-                                  : AppColors.textPrimary,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              ep.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
+                                  ? AppColors.primary
+                                  : AppColors.surfaceLight,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
                                 color: isCurrentPlaying
                                     ? AppColors.primary
-                                    : AppColors.textPrimary,
-                                fontWeight: isCurrentPlaying
-                                    ? FontWeight.bold
-                                    : FontWeight.w600,
-                                fontSize: 13,
+                                    : AppColors.glassBorder.withValues(
+                                        alpha: 0.6,
+                                      ),
                               ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              isCurrentPlaying
-                                  ? "Currently Playing"
-                                  : "Tap to select quality",
-                              style: TextStyle(
-                                color: isCurrentPlaying
-                                    ? AppColors.primary
-                                    : AppColors.textMuted,
-                                fontSize: 11,
-                                fontWeight: isCurrentPlaying
-                                    ? FontWeight.w600
-                                    : FontWeight.normal,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (isCurrentPlaying)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: AppColors.primary.withValues(alpha: 0.4),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.equalizer_rounded,
-                                size: 14,
-                                color: AppColors.primary,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                "PLAYING",
+                            child: Center(
+                              child: Text(
+                                "EP ${ep.episodeNumber}",
                                 style: TextStyle(
-                                  color: AppColors.primary,
-                                  fontSize: 9.5,
+                                  color: isCurrentPlaying
+                                      ? Colors.white
+                                      : AppColors.textPrimary,
                                   fontWeight: FontWeight.bold,
+                                  fontSize: 11,
                                 ),
                               ),
-                            ],
+                            ),
                           ),
-                        )
-                      else
-                        Icon(
-                          Icons.play_circle_outline_rounded,
-                          size: 22,
-                          color: AppColors.textMuted,
-                        ),
-                    ],
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  ep.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: isCurrentPlaying
+                                        ? AppColors.primary
+                                        : AppColors.textPrimary,
+                                    fontWeight: isCurrentPlaying
+                                        ? FontWeight.bold
+                                        : FontWeight.w600,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  isCurrentPlaying
+                                      ? "Currently Playing • $_selectedQuality"
+                                      : (isPrewarmed
+                                            ? "${ep.qualities.map((q) => q.quality.split(' ').first).toSet().take(3).join(' • ')} • Instant Play"
+                                            : "Tap to play instantly"),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: isCurrentPlaying
+                                        ? AppColors.primary
+                                        : (isPrewarmed
+                                              ? Colors.greenAccent
+                                              : AppColors.textMuted),
+                                    fontSize: 11,
+                                    fontWeight: isCurrentPlaying
+                                        ? FontWeight.w600
+                                        : FontWeight.normal,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (isCurrentPlaying)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(
+                                  alpha: 0.16,
+                                ),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: AppColors.primary.withValues(
+                                    alpha: 0.4,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.equalizer_rounded,
+                                    size: 14,
+                                    color: AppColors.primary,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    "PLAYING",
+                                    style: TextStyle(
+                                      color: AppColors.primary,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else ...[
+                            IconButton(
+                              tooltip: "Choose quality",
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
+                              ),
+                              icon: Icon(
+                                Icons.tune_rounded,
+                                size: 18,
+                                color: AppColors.textMuted,
+                              ),
+                              onPressed: () =>
+                                  _showHdEpisodeQualityPickerSheet(ep),
+                            ),
+                            Icon(
+                              Icons.play_circle_filled_rounded,
+                              size: 24,
+                              color: AppColors.primaryLight,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
 
         const SizedBox(height: 24),
@@ -18069,6 +19495,7 @@ class _AnimatedAutoPlayToggleState extends State<_AnimatedAutoPlayToggle>
 
 /// YouTube-style custom Chewie controls with systematic spacing and Auto Next Play integration
 class AppChewieControls extends StatefulWidget {
+  final ChewieController? chewieController;
   final bool hasPrevious;
   final bool hasNext;
   final VoidCallback? onPrevious;
@@ -18089,6 +19516,7 @@ class AppChewieControls extends StatefulWidget {
 
   const AppChewieControls({
     super.key,
+    this.chewieController,
     this.hasPrevious = false,
     this.hasNext = false,
     this.onPrevious,
@@ -18126,7 +19554,7 @@ class _AppChewieControlsState extends State<AppChewieControls>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final chewie = ChewieController.of(context);
+    final chewie = (widget.chewieController ?? ChewieController.of(context));
     final controller = chewie.videoPlayerController;
     if (_lastController != controller) {
       _lastController?.removeListener(_onControllerUpdate);
@@ -18172,7 +19600,8 @@ class _AppChewieControlsState extends State<AppChewieControls>
     _hideTimer?.cancel();
     _hideTimer = Timer(const Duration(milliseconds: 3500), () {
       if (mounted && !_isDragging) {
-        final chewie = ChewieController.of(context);
+        final chewie =
+            (widget.chewieController ?? ChewieController.of(context));
         if (chewie.videoPlayerController.value.isPlaying &&
             !chewie.videoPlayerController.value.isBuffering) {
           setState(() {
@@ -18236,7 +19665,7 @@ class _AppChewieControlsState extends State<AppChewieControls>
 
   @override
   Widget build(BuildContext context) {
-    final chewie = ChewieController.of(context);
+    final chewie = (widget.chewieController ?? ChewieController.of(context));
     final controller = chewie.videoPlayerController;
     final value = controller.value;
     final isInitialized = value.isInitialized;
@@ -18501,10 +19930,11 @@ class _AppChewieControlsState extends State<AppChewieControls>
                               )
                             : Builder(
                                 builder: (context) {
-                                  final hasPrev = widget.hasPrevious &&
+                                  final hasPrev =
+                                      widget.hasPrevious &&
                                       widget.onPrevious != null;
-                                  final hasNxt = widget.hasNext &&
-                                      widget.onNext != null;
+                                  final hasNxt =
+                                      widget.hasNext && widget.onNext != null;
 
                                   return Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
@@ -18523,11 +19953,13 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                                   widget.onPrevious?.call();
                                                 }
                                               : null,
-                                          borderRadius:
-                                              BorderRadius.circular(28),
+                                          borderRadius: BorderRadius.circular(
+                                            28,
+                                          ),
                                           child: ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(28),
+                                            borderRadius: BorderRadius.circular(
+                                              28,
+                                            ),
                                             child: BackdropFilter(
                                               filter: ImageFilter.blur(
                                                 sigmaX: 8,
@@ -18539,18 +19971,18 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                                 decoration: BoxDecoration(
                                                   color: Colors.black
                                                       .withValues(
-                                                    alpha: hasPrev
-                                                        ? 0.45
-                                                        : 0.20,
-                                                  ),
+                                                        alpha: hasPrev
+                                                            ? 0.45
+                                                            : 0.20,
+                                                      ),
                                                   shape: BoxShape.circle,
                                                   border: Border.all(
                                                     color: Colors.white
                                                         .withValues(
-                                                      alpha: hasPrev
-                                                          ? 0.25
-                                                          : 0.10,
-                                                    ),
+                                                          alpha: hasPrev
+                                                              ? 0.25
+                                                              : 0.10,
+                                                        ),
                                                     width: 1.2,
                                                   ),
                                                   boxShadow: hasPrev
@@ -18558,8 +19990,8 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                                           BoxShadow(
                                                             color: Colors.black
                                                                 .withValues(
-                                                              alpha: 0.4,
-                                                            ),
+                                                                  alpha: 0.4,
+                                                                ),
                                                             blurRadius: 10,
                                                           ),
                                                         ]
@@ -18569,9 +20001,9 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                                   Icons.skip_previous_rounded,
                                                   color: hasPrev
                                                       ? Colors.white
-                                                      : Colors.white
-                                                          .withValues(
-                                                              alpha: 0.30),
+                                                      : Colors.white.withValues(
+                                                          alpha: 0.30,
+                                                        ),
                                                   size: 32,
                                                 ),
                                               ),
@@ -18602,8 +20034,9 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                               controller.play();
                                             }
                                           },
-                                          borderRadius:
-                                              BorderRadius.circular(36),
+                                          borderRadius: BorderRadius.circular(
+                                            36,
+                                          ),
                                           child: Container(
                                             width: 66,
                                             height: 66,
@@ -18635,9 +20068,9 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                               isEnded
                                                   ? Icons.replay_rounded
                                                   : (isPlaying
-                                                      ? Icons.pause_rounded
-                                                      : Icons
-                                                          .play_arrow_rounded),
+                                                        ? Icons.pause_rounded
+                                                        : Icons
+                                                              .play_arrow_rounded),
                                               color: Colors.white,
                                               size: 40,
                                             ),
@@ -18659,11 +20092,13 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                                   widget.onNext?.call();
                                                 }
                                               : null,
-                                          borderRadius:
-                                              BorderRadius.circular(28),
+                                          borderRadius: BorderRadius.circular(
+                                            28,
+                                          ),
                                           child: ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(28),
+                                            borderRadius: BorderRadius.circular(
+                                              28,
+                                            ),
                                             child: BackdropFilter(
                                               filter: ImageFilter.blur(
                                                 sigmaX: 8,
@@ -18675,18 +20110,18 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                                 decoration: BoxDecoration(
                                                   color: Colors.black
                                                       .withValues(
-                                                    alpha: hasNxt
-                                                        ? 0.45
-                                                        : 0.20,
-                                                  ),
+                                                        alpha: hasNxt
+                                                            ? 0.45
+                                                            : 0.20,
+                                                      ),
                                                   shape: BoxShape.circle,
                                                   border: Border.all(
                                                     color: Colors.white
                                                         .withValues(
-                                                      alpha: hasNxt
-                                                          ? 0.25
-                                                          : 0.10,
-                                                    ),
+                                                          alpha: hasNxt
+                                                              ? 0.25
+                                                              : 0.10,
+                                                        ),
                                                     width: 1.2,
                                                   ),
                                                   boxShadow: hasNxt
@@ -18694,8 +20129,8 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                                           BoxShadow(
                                                             color: Colors.black
                                                                 .withValues(
-                                                              alpha: 0.4,
-                                                            ),
+                                                                  alpha: 0.4,
+                                                                ),
                                                             blurRadius: 10,
                                                           ),
                                                         ]
@@ -18705,9 +20140,9 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                                   Icons.skip_next_rounded,
                                                   color: hasNxt
                                                       ? Colors.white
-                                                      : Colors.white
-                                                          .withValues(
-                                                              alpha: 0.30),
+                                                      : Colors.white.withValues(
+                                                          alpha: 0.30,
+                                                        ),
                                                   size: 32,
                                                 ),
                                               ),
@@ -18839,8 +20274,8 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                     final ctrl = chewie.videoPlayerController;
                                     final bool isPortrait =
                                         FullscreenSystemUiHelper.isPortraitVideo(
-                                      ctrl,
-                                    );
+                                          ctrl,
+                                        );
                                     if (!kIsWeb &&
                                         (Platform.isAndroid ||
                                             Platform.isIOS)) {

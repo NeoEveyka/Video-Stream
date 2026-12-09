@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -186,12 +187,19 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
                   if (item.thumbnailUrl.isNotEmpty)
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: Image.network(
-                        item.thumbnailUrl,
+                      child: CachedNetworkImage(
+                        imageUrl: item.thumbnailUrl,
                         width: 50,
                         height: 70,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Container(
+                        memCacheWidth: 160,
+                        fadeInDuration: const Duration(milliseconds: 120),
+                        placeholder: (_, _) => Container(
+                          width: 50,
+                          height: 70,
+                          color: AppColors.surfaceLight,
+                        ),
+                        errorWidget: (_, _, _) => Container(
                           width: 50,
                           height: 70,
                           color: AppColors.surfaceLight,
@@ -542,11 +550,13 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
                             children: [
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(12),
-                                child: Image.network(
-                                  widget.plugin.iconUrl,
+                                child: CachedNetworkImage(
+                                  imageUrl: widget.plugin.iconUrl,
                                   width: 44,
                                   height: 44,
-                                  errorBuilder: (_, _, _) => Icon(
+                                  memCacheWidth: 128,
+                                  fadeInDuration: const Duration(milliseconds: 120),
+                                  errorWidget: (_, _, _) => Icon(
                                     Icons.language_rounded,
                                     size: 44,
                                     color: AppColors.textMuted.withValues(alpha: 0.4),
@@ -584,6 +594,7 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
                         onRefresh: () => _fetchCatalog(refresh: true),
                         child: GridView.builder(
                           controller: _scrollController,
+                          cacheExtent: 700,
                           padding: const EdgeInsets.all(14),
                           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: MediaQuery.sizeOf(context).width >= 1650
@@ -889,10 +900,14 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
                 fit: StackFit.expand,
                 children: [
                   if (item.thumbnailUrl.isNotEmpty)
-                    Image.network(
-                      item.thumbnailUrl,
+                    CachedNetworkImage(
+                      imageUrl: item.thumbnailUrl,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
+                      memCacheWidth: 360,
+                      maxWidthDiskCache: 600,
+                      fadeInDuration: const Duration(milliseconds: 140),
+                      placeholder: (_, _) => Container(color: AppColors.surfaceLight),
+                      errorWidget: (_, _, _) => Container(
                         color: AppColors.surfaceLight,
                         child: const Center(
                           child: Icon(Icons.movie_rounded, color: Colors.white, size: 36),

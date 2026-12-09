@@ -123,15 +123,6 @@ class FrameXTVStreamExtractor {
       isAvailable: true,
     ),
     FrameXTVServer(
-      id: 3,
-      providerKey: "titan",
-      name: "Titan VII",
-      badge: "Fast Direct 1080p MP4",
-      description: "Direct 1080p MP4 with automatic title verification",
-      isDefault: false,
-      isAvailable: true,
-    ),
-    FrameXTVServer(
       id: 4,
       providerKey: "giant",
       name: "Giant XI",
@@ -152,7 +143,16 @@ class FrameXTVStreamExtractor {
       providerKey: "royal_champion",
       name: "Royal Champion I",
       badge: "Official HD",
-      description: "Official cloud streaming engine (Auto-fallback to Titan/Bowler if upstream busy)",
+      description: "Official cloud streaming engine (Auto-fallback to Bowler/Giant if upstream busy)",
+      isDefault: false,
+      isAvailable: true,
+    ),
+    FrameXTVServer(
+      id: 3,
+      providerKey: "titan",
+      name: "Titan VII",
+      badge: "Fast Direct 1080p MP4",
+      description: "Direct 1080p MP4 with automatic title verification",
       isDefault: false,
       isAvailable: true,
     ),
@@ -474,122 +474,150 @@ class FrameXTVStreamExtractor {
         ? 'id=$tmdbId&type=tv&season=$s&episode=$ep'
         : 'id=$tmdbId&type=movie';
 
-    // 1. If user chose a specific provider other than royal_champion, try it first
+    // 1. Race multi-language priority servers + universal API in parallel for fastest multi-audio start
+    final List<Future<FrameXTVStreamResult?>> primaryFutures = [];
+
     if (selectedServer.providerKey.isNotEmpty &&
         selectedServer.providerKey != 'backup' &&
         selectedServer.providerKey != 'royal_champion') {
-      final targeted = await _fetchFromApiHosts(
+      primaryFutures.add(_fetchFromApiHosts(
         query: '$baseQuery&provider=${selectedServer.providerKey}',
         serverId: selectedServer.id,
         serverName: selectedServer.name,
         expectedTitle: expectedTitle,
-      );
-      if (targeted != null && targeted.isDirectMedia && targeted.url.isNotEmpty) {
-        return targeted;
-      }
+      ));
     }
 
-    // 2. Query universal API without provider filter (checks all active cloud nodes in parallel).
-    // Mismatched mirrors (e.g. Titan VII serving another movie) are dropped by title check.
-    final universal = await _fetchFromApiHosts(
-      query: baseQuery,
-      serverId: selectedServer.id,
-      serverName: selectedServer.name,
-      expectedTitle: expectedTitle,
-    );
-    if (universal != null && universal.isDirectMedia && universal.url.isNotEmpty) {
-      return universal;
-    }
-
-    // 3. Fallback: Bowler XVIII (Citadel Multi-Lang adaptive HLS) - verified default
+    // Always include Bowler XVIII & Giant XI (verified multi-language servers) in the primary race
     if (selectedServer.providerKey != 'bowler') {
-      final bowlerRes = await _fetchFromApiHosts(
+      primaryFutures.add(_fetchFromApiHosts(
         query: '$baseQuery&provider=bowler',
         serverId: 2,
         serverName: 'Bowler XVIII',
         expectedTitle: expectedTitle,
-      );
-      if (bowlerRes != null && bowlerRes.isDirectMedia && bowlerRes.url.isNotEmpty) {
-        return bowlerRes;
-      }
+      ));
     }
-
-    // 4. Fallback: Giant XI (Multi-Audio master stream)
     if (selectedServer.providerKey != 'giant') {
-      final giantRes = await _fetchFromApiHosts(
+      primaryFutures.add(_fetchFromApiHosts(
         query: '$baseQuery&provider=giant',
         serverId: 4,
         serverName: 'Giant XI',
         expectedTitle: expectedTitle,
-      );
-      if (giantRes != null && giantRes.isDirectMedia && giantRes.url.isNotEmpty) {
-        return giantRes;
-      }
+      ));
     }
 
-    // 5. Fallback: Executioner I (Mirror cluster)
+    // Universal API query (no provider filter)
+    primaryFutures.add(_fetchFromApiHosts(
+      query: baseQuery,
+      serverId: selectedServer.id,
+      serverName: selectedServer.name,
+      expectedTitle: expectedTitle,
+    ));
+
+    final primaryResults = await Future.wait(primaryFutures);
+    FrameXTVStreamResult? bestPrimary;
+    for (final r in primaryResults) {
+      if (r == null || !r.isDirectMedia || r.url.isEmpty) continue;
+      if (bestPrimary == null) {
+        bestPrimary = r;
+      } else {
+        final rMulti = (r.audioTracks?.length ?? 0) > 1;
+        final bMulti = (bestPrimary.audioTracks?.length ?? 0) > 1;
+        if (rMulti && !bMulti) {
+          bestPrimary = r;
+        }
+      }
+    }
+    if (bestPrimary != null) {
+      return bestPrimary;
+    }
+
+    // 2. Fast parallel failover across remaining backup servers (Executioner, Royal Champion, Titan VII)
+    final List<Future<FrameXTVStreamResult?>> fallbackFutures = [];
     if (selectedServer.providerKey != 'executioner') {
-      final execRes = await _fetchFromApiHosts(
+      fallbackFutures.add(_fetchFromApiHosts(
         query: '$baseQuery&provider=executioner',
         serverId: 5,
         serverName: 'Executioner I',
         expectedTitle: expectedTitle,
-      );
-      if (execRes != null && execRes.isDirectMedia && execRes.url.isNotEmpty) {
-        return execRes;
-      }
+      ));
     }
-
-    // 6. Fallback: Titan VII (1080p MP4 direct stream). Only accepted when the
-    //    upstream URL carries a media title that matches the requested title.
+    if (selectedServer.providerKey != 'royal_champion') {
+      fallbackFutures.add(_fetchFromApiHosts(
+        query: '$baseQuery&provider=royal_champion',
+        serverId: 1,
+        serverName: 'Royal Champion I',
+        expectedTitle: expectedTitle,
+      ));
+    }
     if (selectedServer.providerKey != 'titan') {
-      final titanRes = await _fetchFromApiHosts(
+      fallbackFutures.add(_fetchFromApiHosts(
         query: '$baseQuery&provider=titan',
         serverId: 3,
         serverName: 'Titan VII (1080p)',
         expectedTitle: expectedTitle,
-      );
-      if (titanRes != null && titanRes.isDirectMedia && titanRes.url.isNotEmpty) {
-        return titanRes;
+      ));
+    }
+
+    if (fallbackFutures.isNotEmpty) {
+      final fallbackResults = await Future.wait(fallbackFutures);
+      for (final r in fallbackResults) {
+        if (r != null && r.isDirectMedia && r.url.isNotEmpty) {
+          return r;
+        }
       }
     }
 
     return null;
   }
 
-  /// Internal helper to query multi-region API hosts in order with low timeout
+  /// Internal helper to race all multi-region API hosts in parallel and return the first valid stream
   Future<FrameXTVStreamResult?> _fetchFromApiHosts({
     required String query,
     required int serverId,
     required String serverName,
     String? expectedTitle,
   }) async {
-    for (final host in _apiHosts) {
-      try {
-        final uri = Uri.parse('$host/api/stream?$query');
-        final response = await http
-            .get(uri, headers: _requestHeaders)
-            .timeout(const Duration(milliseconds: 3000));
+    final completer = Completer<FrameXTVStreamResult?>();
+    int remaining = _apiHosts.length;
 
-        if (response.statusCode == 200 && response.body.isNotEmpty) {
-          final data = jsonDecode(response.body);
-          if (data is Map && data['success'] == true) {
-            final parsed = _parseFrameXTVApiResponse(
-              data: data,
-              serverId: serverId,
-              defaultServerName: serverName,
-              expectedTitle: expectedTitle,
-            );
-            if (parsed != null && parsed.isDirectMedia && parsed.url.isNotEmpty) {
-              return parsed;
+    for (final host in _apiHosts) {
+      () async {
+        try {
+          final uri = Uri.parse('$host/api/stream?$query');
+          final response = await http
+              .get(uri, headers: _requestHeaders)
+              .timeout(const Duration(milliseconds: 2500));
+
+          if (response.statusCode == 200 && response.body.isNotEmpty) {
+            final data = jsonDecode(response.body);
+            if (data is Map && data['success'] == true) {
+              final parsed = _parseFrameXTVApiResponse(
+                data: data,
+                serverId: serverId,
+                defaultServerName: serverName,
+                expectedTitle: expectedTitle,
+              );
+              if (parsed != null && parsed.isDirectMedia && parsed.url.isNotEmpty) {
+                if (!completer.isCompleted) {
+                  completer.complete(parsed);
+                }
+                return;
+              }
             }
           }
+        } catch (_) {
+          // Ignore failing mirror host
+        } finally {
+          remaining--;
+          if (remaining == 0 && !completer.isCompleted) {
+            completer.complete(null);
+          }
         }
-      } catch (_) {
-        // Try next redundant mirror host
-      }
+      }();
     }
-    return null;
+
+    return completer.future;
   }
 
   /// Switch to a specific provider server (e.g. 'bowler', 'titan', 'giant', 'executioner').
@@ -1030,10 +1058,11 @@ class FrameXTVStreamExtractor {
         score += 15;
       }
 
-      // Bowler XVIII (Citadel adaptive HLS) is the verified default mirror and
-      // always serves the requested title, so it outranks Titan VII.
-      if (srv.contains('citadel') || u.contains('hscow') || u.contains('fcxmb')) {
-        score += 55;
+      // Bowler XVIII (Citadel adaptive HLS) & Giant XI are verified multi-language mirrors
+      if (srv.contains('citadel') || srv.contains('bowler') || u.contains('hscow') || u.contains('fcxmb')) {
+        score += 90;
+      } else if (srv.contains('giant') || srv.contains('multi')) {
+        score += 80;
       } else if (srv.contains('titan') || u.contains('films365') || u.contains('xstreamx')) {
         score += 45;
       }

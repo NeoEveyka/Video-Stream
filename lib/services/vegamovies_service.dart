@@ -64,14 +64,14 @@ class VegaMoviesService {
     return clean;
   }
 
-  /// Direct HTML fetcher with fallback across mirrors
-  Future<String> _fetchHtml(String targetUrl, {int timeoutSec = 8}) async {
+  /// Direct HTML fetcher with automatic Cloudflare Worker proxy fallback
+  Future<String> _fetchHtml(String targetUrl, {int timeoutSec = 8, String? referer}) async {
     try {
       final directUri = Uri.parse(targetUrl);
       final res = await http
           .get(directUri, headers: {
             ...requestHeaders,
-            'Referer': '${directUri.scheme}://${directUri.host}/',
+            'Referer': referer ?? '${directUri.scheme}://${directUri.host}/',
           })
           .timeout(Duration(seconds: timeoutSec));
 
@@ -80,6 +80,18 @@ class VegaMoviesService {
       }
     } catch (e) {
       debugPrint("VegaMovies _fetchHtml direct error ($targetUrl): $e");
+    }
+
+    try {
+      final ref = referer ?? targetUrl;
+      final cfUrl =
+          '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(targetUrl)}&referer=${Uri.encodeComponent(ref)}';
+      final res = await http.get(Uri.parse(cfUrl)).timeout(Duration(seconds: timeoutSec));
+      if (res.statusCode == 200 && res.body.isNotEmpty) {
+        return res.body;
+      }
+    } catch (e) {
+      debugPrint("VegaMovies _fetchHtml CF fallback error ($targetUrl): $e");
     }
 
     return '';
@@ -748,15 +760,36 @@ class VegaMoviesService {
 
     // B. If nexdrive URL (e.g. https://nexdrive.you/genxfm... or nexdrive.bet)
     if (currentUrl.contains('nexdrive.')) {
-      final fastDlUrl = await _extractFastDlFromNexdrive(currentUrl);
-      if (fastDlUrl != null && fastDlUrl.isNotEmpty) {
-        final direct = await _resolveFastDlStream(fastDlUrl);
-        if (direct != null && direct.isNotEmpty) return direct;
+      final candidates = await _extractLinksFromNexdrive(currentUrl);
+      for (final cand in candidates) {
+        if (cand.contains('fast-dl.')) {
+          final direct = await _resolveFastDlStream(cand, referer: currentUrl);
+          if (direct != null && direct.isNotEmpty) return direct;
+        } else if (cand.contains('video-downloads.googleusercontent.com') ||
+            cand.endsWith('.mp4') ||
+            cand.endsWith('.mkv') ||
+            cand.endsWith('.m3u8')) {
+          return cand;
+        } else if (cand.contains('hubcloud') ||
+            cand.contains('hubdrive') ||
+            cand.contains('vcloud') ||
+            cand.contains('gdflix') ||
+            cand.contains('gamerxyt')) {
+          final resolved = await HdMoviesService.instance.resolvePlayableStreamUrl(
+            cand,
+            title: 'VegaMovies Stream',
+          );
+          if (resolved != null && resolved.isNotEmpty) return resolved;
+        }
       }
     }
 
-    // C. If HubCloud / HubDrive, delegate to HdMoviesService resolver
-    if (currentUrl.contains('hubcloud') || currentUrl.contains('hubdrive') || currentUrl.contains('gamerxyt')) {
+    // C. If HubCloud / HubDrive / VCloud / GDFlix, delegate to HdMoviesService resolver
+    if (currentUrl.contains('hubcloud') ||
+        currentUrl.contains('hubdrive') ||
+        currentUrl.contains('vcloud') ||
+        currentUrl.contains('gdflix') ||
+        currentUrl.contains('gamerxyt')) {
       final resolved = await HdMoviesService.instance.resolvePlayableStreamUrl(currentUrl, title: 'VegaMovies Stream');
       if (resolved != null && resolved.isNotEmpty) return resolved;
     }
@@ -772,36 +805,57 @@ class VegaMoviesService {
     return null;
   }
 
-  /// Extracts the direct video stream from fast-dl.one via prepare API
-  Future<String?> _resolveFastDlStream(String fastDlUrl) async {
+  /// Extracts the direct video stream from fast-dl.* via prepare API or direct HTML link
+  Future<String?> _resolveFastDlStream(String fastDlUrl, {String? referer}) async {
     try {
-      final res = await http.get(Uri.parse(fastDlUrl), headers: {
-        ...requestHeaders,
-        'Referer': 'https://nexdrive.you/',
-      }).timeout(const Duration(seconds: 10));
+      final body = await _fetchHtml(
+        fastDlUrl,
+        timeoutSec: 10,
+        referer: referer ?? 'https://nexdrive.you/',
+      );
+      if (body.isEmpty) return null;
 
-      if (res.statusCode != 200 || res.body.isEmpty) return null;
+      // Direct googleusercontent / mp4 / mkv match in HTML
+      final directMatch = RegExp(
+        r'''https?://video-downloads\.googleusercontent\.com/[^\s"'<>]+|https?://[^\s"'<>]+\.(?:mp4|mkv)(?:\?[^\s"'<>]*)?''',
+        caseSensitive: false,
+      ).firstMatch(body);
+      if (directMatch != null) {
+        return directMatch.group(0)!;
+      }
 
-      final dlMatch = RegExp(r"""href=["'](dl\.php\?[^"']+)["']""").firstMatch(res.body);
+      final dlMatch = RegExp(r"""href=["'](dl\.php\?[^"']+)["']""").firstMatch(body);
       if (dlMatch == null) return null;
 
       final rawDl = dlMatch.group(1)!.replaceAll('&amp;', '&');
       final hash = _randomHex(12);
       final cfs = _randomHex(8);
 
-      final prepareUrl = 'https://fast-dl.one/dl/$rawDl&prepare=1&hash=$hash&cfs=$cfs';
+      final parsedFast = Uri.parse(fastDlUrl);
+      final prepareUrl = '${parsedFast.scheme}://${parsedFast.host}/dl/$rawDl&prepare=1&hash=$hash&cfs=$cfs';
 
-      final jsonRes = await http.get(Uri.parse(prepareUrl), headers: {
-        'User-Agent': requestHeaders['User-Agent']!,
-        'Accept': 'application/json',
-        'Referer': fastDlUrl,
-        'X-Requested-With': 'XMLHttpRequest',
-      }).timeout(const Duration(seconds: 12));
+      String jsonBody = '';
+      try {
+        final jsonRes = await http.get(Uri.parse(prepareUrl), headers: {
+          'User-Agent': requestHeaders['User-Agent']!,
+          'Accept': 'application/json',
+          'Referer': fastDlUrl,
+          'X-Requested-With': 'XMLHttpRequest',
+        }).timeout(const Duration(seconds: 10));
+        if (jsonRes.statusCode == 200) jsonBody = jsonRes.body;
+      } catch (_) {}
 
-      if (jsonRes.statusCode == 200 && jsonRes.body.isNotEmpty) {
-        final data = jsonDecode(jsonRes.body);
-        if (data is Map && data['ok'] == true && data['url'] != null) {
-          final directUrl = data['url'].toString();
+      if (jsonBody.isEmpty) {
+        jsonBody = await _fetchHtml(prepareUrl, timeoutSec: 10, referer: fastDlUrl);
+      }
+
+      if (jsonBody.isNotEmpty) {
+        final data = jsonDecode(jsonBody);
+        final rawOut = (data is Map)
+            ? (data['url'] ?? data['link'] ?? data['download'])
+            : null;
+        if (rawOut != null) {
+          final directUrl = rawOut.toString();
           if (directUrl.startsWith('http')) {
             debugPrint("VegaMovies: Resolved fast-dl stream: $directUrl");
             return directUrl;
@@ -814,33 +868,44 @@ class VegaMoviesService {
     return null;
   }
 
-  /// Extracts fast-dl URL from nexdrive page
-  Future<String?> _extractFastDlFromNexdrive(String nexdriveUrl) async {
+  /// Extracts all candidate fast-dl / hubcloud / vcloud / direct links from nexdrive page
+  Future<List<String>> _extractLinksFromNexdrive(String nexdriveUrl) async {
+    final List<String> links = [];
     try {
-      final res = await http.get(Uri.parse(nexdriveUrl), headers: {
-        ...requestHeaders,
-        'Referer': 'https://vegamoviess.actor/',
-      }).timeout(const Duration(seconds: 10));
+      final body = await _fetchHtml(
+        nexdriveUrl,
+        timeoutSec: 10,
+        referer: '$_activeBaseUrl/',
+      );
+      if (body.isEmpty) return links;
 
-      if (res.statusCode != 200 || res.body.isEmpty) return null;
+      final patterns = [
+        RegExp(r"""https?://(?:www\.)?fast-dl\.[a-zA-Z0-9.-]+/dl/[a-zA-Z0-9_-]+"""),
+        RegExp(r"""https?://(?:[a-z0-9-]+\.)?(?:hubcloud|hubdrive|vcloud|gdflix|gamerxyt)\.[a-zA-Z0-9.-]+/[^\s"'<>]+"""),
+        RegExp(r"""https?://video-downloads\.googleusercontent\.com/[^\s"'<>]+"""),
+      ];
 
-      final fastDlMatch = RegExp(r"""https?://(?:www\.)?fast-dl\.[a-zA-Z0-9.-]+/dl/[a-zA-Z0-9_-]+""").firstMatch(res.body);
-      if (fastDlMatch != null) {
-        return fastDlMatch.group(0)!;
+      for (final pat in patterns) {
+        for (final m in pat.allMatches(body)) {
+          final u = m.group(0);
+          if (u != null && u.isNotEmpty && !links.contains(u)) {
+            links.add(u);
+          }
+        }
       }
     } catch (e) {
-      debugPrint("VegaMovies _extractFastDlFromNexdrive error: $e");
+      debugPrint("VegaMovies _extractLinksFromNexdrive error: $e");
     }
-    return null;
+    return links;
   }
 
   /// Extracts the first nexdrive quality link from a post page
   Future<String?> _extractFirstNexdriveFromPost(String postUrl) async {
     try {
-      final res = await http.get(Uri.parse(postUrl), headers: requestHeaders).timeout(const Duration(seconds: 8));
-      if (res.statusCode != 200 || res.body.isEmpty) return null;
+      final body = await _fetchHtml(postUrl, timeoutSec: 8);
+      if (body.isEmpty) return null;
 
-      final nexMatch = RegExp(r"""https?://nexdrive\.[a-zA-Z0-9.-]+/[a-zA-Z0-9_-]+/?(?:[^"'\s]*)""").firstMatch(res.body);
+      final nexMatch = RegExp(r"""https?://nexdrive\.[a-zA-Z0-9.-]+/[a-zA-Z0-9_-]+/?(?:[^"'\s]*)""").firstMatch(body);
       if (nexMatch != null) {
         return nexMatch.group(0)!;
       }

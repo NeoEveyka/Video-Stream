@@ -394,6 +394,7 @@ class AlbumProvider extends ChangeNotifier {
     _userAlbums.removeWhere((a) => a.id == albumId);
     _publicAlbums.removeWhere((a) => a.id == albumId);
     _purchasedAlbums.removeWhere((a) => a.id == albumId);
+    _albumLinksCache.remove(albumId);
     notifyListeners();
   }
 
@@ -411,7 +412,7 @@ class AlbumProvider extends ChangeNotifier {
     }
 
     removeAlbumFromLocalState(albumId);
-    await _dbService.deleteAlbum(albumId);
+    await _dbService.deleteAlbum(albumId, userId: target?.userId);
   }
 
   // Add Link ID to Album & propagate video/photo delta

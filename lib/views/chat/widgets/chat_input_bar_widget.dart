@@ -654,7 +654,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
 
         return Container(
           color: Colors.transparent,
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+          padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
           child: Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.bottomCenter,
@@ -793,20 +793,26 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
 
           // 2. Pill Input Container with Embedded Voice Note Preview + Reply + Text Field
           Expanded(
-            child: Container(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
               constraints: const BoxConstraints(minHeight: 46, maxHeight: 220),
               decoration: BoxDecoration(
                 color: theme.isLight ? const Color(0xFFF3F4F6) : theme.podBackground,
                 borderRadius: BorderRadius.circular(
                     (widget.replyMessage != null || _attachedAudioBytes != null) ? 18 : 24),
                 border: Border.all(
-                  color: theme.isLight ? const Color(0xFFE5E7EB) : theme.podBorder,
-                  width: 0.8,
+                  color: _inputFocusNode.hasFocus
+                      ? theme.accentColor.withValues(alpha: 0.55)
+                      : (theme.isLight ? const Color(0xFFE2E8F0) : theme.podBorder),
+                  width: _inputFocusNode.hasFocus ? 1.2 : 0.9,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: theme.isLight ? 0.04 : 0.25),
-                    blurRadius: 8,
+                    color: _inputFocusNode.hasFocus
+                        ? theme.accentColor.withValues(alpha: theme.isLight ? 0.12 : 0.18)
+                        : Colors.black.withValues(alpha: theme.isLight ? 0.04 : 0.25),
+                    blurRadius: _inputFocusNode.hasFocus ? 12 : 8,
                     offset: const Offset(0, 2),
                   ),
                 ],
@@ -814,10 +820,14 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(
                     (widget.replyMessage != null || _attachedAudioBytes != null) ? 18 : 24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+                child: AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.bottomCenter,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                     // Embedded Quoted Reply Header (if replying to a message)
                     if (widget.replyMessage != null)
                       ChatReplyPreviewBar(
@@ -915,15 +925,31 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                 ),
               ),
             ),
+            ),
           ),
           const SizedBox(width: 8),
 
           // 3. Dynamic Action Button: Send button when text/voice is attached; Mic Button otherwise
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
-            child: canSend
-                ? _buildSendActionButton(theme)
-                : _buildMicActionButton(theme),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              switchInCurve: Curves.easeOutBack,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, anim) => ScaleTransition(
+                scale: anim,
+                child: FadeTransition(opacity: anim, child: child),
+              ),
+              child: canSend
+                  ? KeyedSubtree(
+                      key: const ValueKey('send_btn'),
+                      child: _buildSendActionButton(theme),
+                    )
+                  : KeyedSubtree(
+                      key: const ValueKey('mic_btn'),
+                      child: _buildMicActionButton(theme),
+                    ),
+            ),
           ),
         ],
       ),
@@ -1077,7 +1103,11 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
             height: 44,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: theme.accentColor,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [theme.accentColor, theme.secondaryGlow],
+              ),
               boxShadow: [
                 BoxShadow(
                   color: theme.accentColor.withValues(alpha: 0.35),

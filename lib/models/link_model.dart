@@ -65,6 +65,27 @@ class LinkModel {
   /// Clean, human-readable title without rip/codec/resolution noise
   String get cleanTitle => StringUtils.cleanMediaTitle(title);
 
+  /// Parses compact count strings like "12.5K", "1.2M", "45,200 views" into an integer.
+  static int parseCompactCount(String raw) {
+    final cleaned = raw.trim().toLowerCase();
+    if (cleaned.isEmpty || cleaned.contains('%')) return 0;
+    final match = RegExp(r'([\d.,]+)\s*([kmbt])?').firstMatch(cleaned);
+    if (match == null) return 0;
+    final numStr = match.group(1)?.replaceAll(',', '') ?? '';
+    final value = double.tryParse(numStr);
+    if (value == null) return 0;
+    switch (match.group(2)) {
+      case 'k':
+        return (value * 1000).round();
+      case 'm':
+        return (value * 1000000).round();
+      case 'b':
+        return (value * 1000000000).round();
+      default:
+        return value.round();
+    }
+  }
+
   // Get active playable or display URL
   String get playableUrl {
     if (isExtracted) {

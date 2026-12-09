@@ -10,8 +10,20 @@ import '../services/app_media_kit_video_player.dart';
 /// Prevents multiple asynchronous platform channel calls from fighting each other
 /// during entering and exiting fullscreen, which is the primary cause of UI freezing/lag.
 class FullscreenSystemUiHelper {
+  static const MethodChannel _orientationChannel = MethodChannel(
+    'video.play.in.link_saver/media_scanner',
+  );
   static SystemUiMode? _lastMode;
   static Timer? _exitOrientationTimer;
+
+  static Future<void> _setNativeOrientation(String mode) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _orientationChannel.invokeMethod('setScreenOrientation', {
+        'mode': mode,
+      });
+    } catch (_) {}
+  }
 
   /// High-accuracy, real-time portrait video detector that checks MPV engine dimensions,
   /// controller values, aspect ratios, model metadata, and shorts/reels tags.
@@ -90,6 +102,18 @@ class FullscreenSystemUiHelper {
     try {
       await SystemChrome.setPreferredOrientations(orientations);
     } catch (_) {}
+    if (Platform.isAndroid) {
+      final hasLeft = orientations.contains(DeviceOrientation.landscapeLeft);
+      final hasRight = orientations.contains(DeviceOrientation.landscapeRight);
+      final hasPortrait = orientations.contains(DeviceOrientation.portraitUp);
+      if (hasLeft && hasRight && hasPortrait) {
+        await _setNativeOrientation('sensor');
+      } else if (hasLeft && hasRight) {
+        await _setNativeOrientation('sensor_landscape');
+      } else if (hasPortrait) {
+        await _setNativeOrientation('portrait');
+      }
+    }
   }
 
   /// Apply system UI mode with deduplication.
@@ -136,6 +160,9 @@ class FullscreenSystemUiHelper {
       );
     } catch (_) {}
     await setPreferredOrientations(orientations);
+    if (Platform.isAndroid && !isPortrait) {
+      await _setNativeOrientation('sensor_landscape');
+    }
   }
 
   /// Smoothly restores normal screen portrait mode with edge-to-edge system UI,

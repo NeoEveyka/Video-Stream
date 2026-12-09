@@ -240,22 +240,63 @@ class InAppMiniPlayerProvider extends ChangeNotifier {
 
   void _showMiniPlayerBackgroundNotification() {
     if (!_isVisible || _currentLink == null) return;
+    final pos = _isYouTube
+        ? (_youtubeController?.value.position ?? Duration.zero)
+        : (_videoPlayerController?.value.position ?? Duration.zero);
+    final dur = _isYouTube
+        ? (_youtubeController?.metadata.duration ?? Duration.zero)
+        : (_videoPlayerController?.value.duration ?? Duration.zero);
+    final link = _currentLink!;
+    final subtitleText = link.userName.trim().isNotEmpty
+        ? link.userName.trim()
+        : (link.category.isNotEmpty && link.category != 'Other'
+            ? link.category
+            : (isPlaying ? "Playing in background" : "Paused"));
+
     MediaNotificationService.showMediaNotification(
-      title: _currentLink!.title.isNotEmpty
-          ? _currentLink!.title
-          : "Background Media Player",
-      subtitle: isPlaying ? "Playing in background" : "Paused",
+      title: link.cleanTitle.isNotEmpty ? link.cleanTitle : "CNEVOZ Player",
+      subtitle: subtitleText,
       isPlaying: isPlaying,
-      thumbnailUrl: _currentLink!.thumbnailUrl,
-      onRewind10: () => seekRelative(const Duration(seconds: -10)),
+      thumbnailUrl: link.thumbnailUrl,
+      position: pos,
+      duration: dur,
+      onRewind10: () {
+        seekRelative(const Duration(seconds: -10));
+        Future.delayed(const Duration(milliseconds: 120), () {
+          if (_isVisible) _showMiniPlayerBackgroundNotification();
+        });
+      },
       onPlayPause: () {
         togglePlayPause();
         Future.delayed(const Duration(milliseconds: 120), () {
           if (_isVisible) _showMiniPlayerBackgroundNotification();
         });
       },
-      onForward10: () => seekRelative(const Duration(seconds: 10)),
-      onStop: () => dismissMiniPlayer(),
+      onForward10: () {
+        seekRelative(const Duration(seconds: 10));
+        Future.delayed(const Duration(milliseconds: 120), () {
+          if (_isVisible) _showMiniPlayerBackgroundNotification();
+        });
+      },
+      onSeekTo: (target) {
+        if (_isYouTube) {
+          _youtubeController?.seekTo(target);
+        } else {
+          _videoPlayerController?.seekTo(target);
+        }
+        Future.delayed(const Duration(milliseconds: 120), () {
+          if (_isVisible) _showMiniPlayerBackgroundNotification();
+        });
+      },
+      onStop: () {
+        try {
+          _videoPlayerController?.pause();
+          _chewieController?.pause();
+          _youtubeController?.pause();
+        } catch (_) {}
+        MediaNotificationService.dismissMediaNotification();
+        dismissMiniPlayer();
+      },
     );
   }
 

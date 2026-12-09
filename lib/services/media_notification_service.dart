@@ -1,11 +1,15 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 
 class MediaNotificationService {
   static final FlutterLocalNotificationsPlugin _notifications =
       FlutterLocalNotificationsPlugin();
+  static const MethodChannel _nativeChannel = MethodChannel(
+    'video.play.in.link_saver/media_notification',
+  );
   static bool _isInitialized = false;
   static const int notificationId = 999;
   static const String channelId = 'media_playback_controls_channel_v2';
@@ -19,6 +23,7 @@ class MediaNotificationService {
   static VoidCallback? onPlayPauseTapped;
   static VoidCallback? onForward10Tapped;
   static VoidCallback? onStopTapped;
+  static void Function(Duration position)? onSeekToTapped;
 
   static String? _cachedThumbUrl;
   static Uint8List? _cachedThumbBytes;
@@ -28,11 +33,13 @@ class MediaNotificationService {
     VoidCallback? onPlayPause,
     VoidCallback? onForward10,
     VoidCallback? onStop,
+    void Function(Duration position)? onSeekTo,
   }) async {
     if (onRewind10 != null) onRewind10Tapped = onRewind10;
     if (onPlayPause != null) onPlayPauseTapped = onPlayPause;
     if (onForward10 != null) onForward10Tapped = onForward10;
     if (onStop != null) onStopTapped = onStop;
+    if (onSeekTo != null) onSeekToTapped = onSeekTo;
 
     if (_isInitialized) return;
 
@@ -41,8 +48,28 @@ class MediaNotificationService {
       return;
     }
 
+    if (Platform.isAndroid) {
+      _nativeChannel.setMethodCallHandler((call) async {
+        if (call.method == 'onMediaAction') {
+          final action = call.arguments?.toString();
+          if (action == 'rewind_10') {
+            onRewind10Tapped?.call();
+          } else if (action == 'play_pause') {
+            onPlayPauseTapped?.call();
+          } else if (action == 'forward_10') {
+            onForward10Tapped?.call();
+          } else if (action == 'stop') {
+            onStopTapped?.call();
+          }
+        } else if (call.method == 'onMediaSeek') {
+          final posMs = (call.arguments as num?)?.toInt() ?? 0;
+          onSeekToTapped?.call(Duration(milliseconds: posMs));
+        }
+      });
+    }
+
     const androidSettings =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
+        AndroidInitializationSettings('@mipmap/launcher_icon');
     const initSettings = InitializationSettings(android: androidSettings);
 
     await _notifications.initialize(
@@ -63,7 +90,7 @@ class MediaNotificationService {
     _isInitialized = true;
   }
 
-  static Future<ByteArrayAndroidBitmap?> _resolveThumbnailBitmap(
+  static Future<Uint8List?> _resolveThumbnailBytes(
     String? thumbnailUrl,
   ) async {
     if (thumbnailUrl == null || thumbnailUrl.trim().isEmpty) return null;
@@ -72,7 +99,7 @@ class MediaNotificationService {
       return null;
     }
     if (_cachedThumbUrl == thumbnailUrl && _cachedThumbBytes != null) {
-      return ByteArrayAndroidBitmap(_cachedThumbBytes!);
+      return _cachedThumbBytes;
     }
     try {
       final resp = await http
@@ -81,58 +108,84 @@ class MediaNotificationService {
       if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
         _cachedThumbUrl = thumbnailUrl;
         _cachedThumbBytes = resp.bodyBytes;
-        return ByteArrayAndroidBitmap(resp.bodyBytes);
+        return resp.bodyBytes;
       }
     } catch (_) {}
     return null;
   }
 
-  /// Show active media notification with Play / Pause / Skip / Stop controls in Android Status Bar
+  /// Show active YouTube-style media notification with Play / Pause / Skip / Seekbar / Close controls
   static Future<void> showMediaNotification({
     required String title,
     required String subtitle,
     required bool isPlaying,
     String? thumbnailUrl,
+    Duration? position,
+    Duration? duration,
     VoidCallback? onRewind10,
     VoidCallback? onPlayPause,
     VoidCallback? onForward10,
     VoidCallback? onStop,
+    void Function(Duration position)? onSeekTo,
   }) async {
     onRewind10Tapped = onRewind10;
     if (onPlayPause != null) onPlayPauseTapped = onPlayPause;
     onForward10Tapped = onForward10;
     if (onStop != null) onStopTapped = onStop;
+    if (onSeekTo != null) onSeekToTapped = onSeekTo;
 
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
 
     await init();
 
-    final thumbBitmap = await _resolveThumbnailBitmap(thumbnailUrl);
+    final thumbBytes = await _resolveThumbnailBytes(thumbnailUrl);
+    final resolvedTitle =
+        title.trim().isNotEmpty ? title.trim() : "CNEVOZ Player";
+    final resolvedSubtitle = subtitle.trim().isNotEmpty
+        ? subtitle.trim()
+        : (isPlaying ? "Playing in background" : "Paused");
+
+    if (Platform.isAndroid) {
+      try {
+        await _nativeChannel.invokeMethod('showMediaNotification', {
+          'title': resolvedTitle,
+          'subtitle': resolvedSubtitle,
+          'isPlaying': isPlaying,
+          'positionMs': position?.inMilliseconds ?? 0,
+          'durationMs': duration?.inMilliseconds ?? 0,
+          'thumbnailBytes': thumbBytes,
+        });
+        return;
+      } catch (_) {}
+    }
+
+    final thumbBitmap =
+        thumbBytes != null ? ByteArrayAndroidBitmap(thumbBytes) : null;
 
     final actions = <AndroidNotificationAction>[
       if (onRewind10 != null)
         const AndroidNotificationAction(
           actionRewind10,
-          '⏪ 10s',
+          'Rewind 10s',
           showsUserInterface: false,
           cancelNotification: false,
         ),
       AndroidNotificationAction(
         actionPlayPause,
-        isPlaying ? '⏸ Pause' : '▶ Play',
+        isPlaying ? 'Pause' : 'Play',
         showsUserInterface: false,
         cancelNotification: false,
       ),
       if (onForward10 != null)
         const AndroidNotificationAction(
           actionForward10,
-          '10s ⏩',
+          'Forward 10s',
           showsUserInterface: false,
           cancelNotification: false,
         ),
       const AndroidNotificationAction(
         actionStop,
-        '✕ Stop',
+        'Close',
         showsUserInterface: false,
         cancelNotification: true,
       ),
@@ -144,7 +197,7 @@ class MediaNotificationService {
       channelDescription: 'Media controls for background audio and video playback',
       importance: Importance.low,
       priority: Priority.low,
-      ongoing: isPlaying,
+      ongoing: false,
       autoCancel: false,
       onlyAlertOnce: true,
       showWhen: false,
@@ -159,16 +212,21 @@ class MediaNotificationService {
     final details = NotificationDetails(android: androidDetails);
     await _notifications.show(
       notificationId,
-      title.isNotEmpty ? title : "Background Media Player",
-      subtitle.isNotEmpty ? subtitle : (isPlaying ? "Playing in background" : "Paused"),
+      resolvedTitle,
+      resolvedSubtitle,
       details,
       payload: isPlaying ? 'playing' : 'paused',
     );
   }
 
-  /// Dismiss media notification
+  /// Dismiss media notification and deactivate native MediaSession
   static Future<void> dismissMediaNotification() async {
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
+    if (Platform.isAndroid) {
+      try {
+        await _nativeChannel.invokeMethod('dismissMediaNotification');
+      } catch (_) {}
+    }
     try {
       await _notifications.cancel(notificationId);
     } catch (_) {}

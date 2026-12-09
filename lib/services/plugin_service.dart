@@ -135,10 +135,15 @@ class PluginService {
         coreNeedsSave = true;
       }
 
-      final wowCleaned = prefs.getBool('wowmovie_uninstalled_default_v1') ?? false;
-      if (!wowCleaned) {
-        _installedPlugins.removeWhere((p) => p.id == 'in.stream.wowmovie' || p.isWowMovie);
-        await prefs.setBool('wowmovie_uninstalled_default_v1', true);
+      // Always purge WowMovie plugin (removed from plugins)
+      if (_installedPlugins.any((p) =>
+          p.id == 'in.stream.wowmovie' ||
+          p.isWowMovie ||
+          p.name.toLowerCase().contains('wowmovie'))) {
+        _installedPlugins.removeWhere((p) =>
+            p.id == 'in.stream.wowmovie' ||
+            p.isWowMovie ||
+            p.name.toLowerCase().contains('wowmovie'));
         coreNeedsSave = true;
       }
 
@@ -160,9 +165,9 @@ class PluginService {
 
       // 4. Load local admin cached flags
       final savedVerified = prefs.getStringList(_adminVerifiedKey);
-      _verifiedPluginIds.addAll(savedVerified ?? ['in.stream.hdhub4u', 'in.stream.livetv.india', 'in.stream.framextv', 'in.stream.wowmovie', 'com.community.dailymotion', 'org.community.archiveorg']);
+      _verifiedPluginIds.addAll(savedVerified ?? ['in.stream.hdhub4u', 'in.stream.livetv.india', 'in.stream.framextv', 'com.community.dailymotion', 'org.community.archiveorg']);
       final savedFeatured = prefs.getStringList(_adminFeaturedKey);
-      _featuredPluginIds.addAll(savedFeatured ?? ['in.stream.hdhub4u', 'in.stream.framextv', 'in.stream.wowmovie', 'in.stream.livetv.india']);
+      _featuredPluginIds.addAll(savedFeatured ?? ['in.stream.hdhub4u', 'in.stream.framextv', 'in.stream.livetv.india']);
       final savedBlacklisted = prefs.getStringList(_adminBlacklistedKey);
       if (savedBlacklisted != null) _blacklistedPluginIds.addAll(savedBlacklisted);
 
@@ -1105,16 +1110,11 @@ class PluginService {
       );
     }
 
-    // Ensure official WowMovie plugin is always present in catalog/store
-    if (!map.containsKey('in.stream.wowmovie')) {
-      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'in.stream.wowmovie' || ip.isWowMovie);
-      final isInst = installedIndex != -1;
-      final installed = isInst ? _installedPlugins[installedIndex] : null;
-      map['in.stream.wowmovie'] = wowmovieOfficialPlugin.copyWith(
-        isInstalled: isInst,
-        isEnabled: installed?.isEnabled ?? true,
-      );
-    }
+    // Purge WowMovie from store catalog if present in remote repos
+    map.removeWhere((k, p) =>
+        k == 'in.stream.wowmovie' ||
+        p.isWowMovie ||
+        p.name.toLowerCase().contains('wowmovie'));
 
     // Ensure official HDHub4u plugin is always present in catalog/store
     if (!map.containsKey('in.stream.hdhub4u')) {

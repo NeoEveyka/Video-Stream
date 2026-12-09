@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:http/http.dart' as http;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:provider/provider.dart';
@@ -206,6 +207,7 @@ class AppNotificationService {
   static const String actionMarkReadId = 'action_mark_read';
   static const String actionCallAcceptId = 'action_call_accept';
   static const String actionCallDeclineId = 'action_call_decline';
+  static const String actionCallHangupId = 'action_call_hangup';
   static const String actionCallBackId = 'action_call_back';
   static const String actionReplyMessageId = 'action_reply_message';
 
@@ -231,6 +233,7 @@ class AppNotificationService {
       'Notifications for friend connections, party updates, and rewards';
 
   static const int callNotificationId = 777;
+  static const int ongoingCallNotificationId = 778;
 
   /// Initialize Local Notification Plugin & Firebase Cloud Messaging with Foreground & Background action handlers
   static Future<void> init({
@@ -608,9 +611,9 @@ class AppNotificationService {
           debugPrint("handleRemoteMessage save error: $e");
         }
 
-        // 4. Only show notification if user is NOT actively viewing this chat in foreground
-        final isActivelyViewing = DirectChatService.instance.isCurrentlyViewingChat(connectionId, senderId);
-        if (connectionId.isNotEmpty && !isActivelyViewing) {
+        // 4. Only show notification if user is NOT currently inside this chat screen
+        final isInsideChat = DirectChatService.instance.isInsideChatScreen(connectionId, senderId);
+        if (connectionId.isNotEmpty && !isInsideChat) {
           await showMessageNotification(
             connectionId: connectionId,
             messageId: msgId,
@@ -660,6 +663,7 @@ class AppNotificationService {
         );
       } else if (type == 'call_end' || type == 'call_cancel' || type == 'call_ended') {
         await dismissIncomingCallNotification();
+        await dismissOngoingCallNotification();
       } else {
         final title = message.notification?.title ??
             data['title']?.toString() ??
@@ -796,7 +800,12 @@ class AppNotificationService {
       }
       // ── 3. CALL ANSWER ACTION ──────────────────────────────────────────────
       else if (actionId == actionCallAcceptId) {
-        onNotificationTapped?.call(payloadStr);
+        await dismissIncomingCallNotification();
+        if (onNotificationTapped != null) {
+          onNotificationTapped!(payloadStr);
+        } else {
+          _pendingTapPayload = payloadStr;
+        }
       }
       // ── 4. CALL DECLINE ACTION ─────────────────────────────────────────────
       else if (actionId == actionCallDeclineId) {
@@ -807,6 +816,17 @@ class AppNotificationService {
           navContext.read<DirectCallProvider>().declineIncomingCall();
         } else {
           DirectCallService().declineCall(callId);
+        }
+      }
+      // ── 4b. ONGOING CALL HANG UP ACTION ────────────────────────────────────
+      else if (actionId == actionCallHangupId) {
+        final callId = data['callId']?.toString() ?? '';
+        await dismissOngoingCallNotification();
+        final navContext = appNavigatorKey.currentContext;
+        if (navContext != null && navContext.mounted) {
+          navContext.read<DirectCallProvider>().endCall();
+        } else {
+          DirectCallService().endCall(callId);
         }
       }
       // ── 5. REGULAR NOTIFICATION TAP ────────────────────────────────────────
@@ -1084,6 +1104,11 @@ class AppNotificationService {
       return;
     }
 
+    // Never show a system notification if user is currently inside this chat screen
+    if (DirectChatService.instance.isInsideChatScreen(connectionId, senderId)) {
+      return;
+    }
+
     // Secondary safety check: ensure this message hasn't already triggered a notification
     if (messageId != null && messageId.isNotEmpty) {
       if (await isDuplicateMessagePersistent(messageId)) {
@@ -1302,14 +1327,28 @@ class AppNotificationService {
 
     try {
       final String callTypeStr = isVideo ? "Video Call" : "Voice Call";
-      final String displayTitle = "📞 Incoming $callTypeStr";
-      final String displayBody =
-          "${callerName.isNotEmpty ? callerName : 'A friend'} is calling you...";
+      final String displayTitle = callerName.isNotEmpty ? callerName : "Friend";
+      final String displayBody = "Incoming $callTypeStr...";
+
+      // Fetch caller avatar photo for WhatsApp-style call notification largeIcon
+      AndroidBitmap<Object>? callerAvatarBitmap;
+      if (callerPhoto != null &&
+          callerPhoto.trim().isNotEmpty &&
+          (callerPhoto.trim().startsWith('http://') || callerPhoto.trim().startsWith('https://'))) {
+        try {
+          final resp = await http
+              .get(Uri.parse(callerPhoto.trim()))
+              .timeout(const Duration(milliseconds: 1500));
+          if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+            callerAvatarBitmap = ByteArrayAndroidBitmap(resp.bodyBytes);
+          }
+        } catch (_) {}
+      }
 
       final bigTextStyleInfo = BigTextStyleInformation(
         displayBody,
         contentTitle: displayTitle,
-        summaryText: "CNEVOZ Direct Call",
+        summaryText: "CNEVOZ $callTypeStr",
       );
 
       final androidDetails = AndroidNotificationDetails(
@@ -1322,11 +1361,17 @@ class AppNotificationService {
         fullScreenIntent: true,
         ongoing: true,
         autoCancel: false,
+        timeoutAfter: 45000,
         playSound: true,
         enableVibration: true,
         sound: const RawResourceAndroidNotificationSound('phone_ring'),
         audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
         visibility: NotificationVisibility.public,
+        color: const Color(0xFF00A884),
+        subText: "CNEVOZ",
+        ticker: "Incoming $callTypeStr from $displayTitle",
+        largeIcon: callerAvatarBitmap,
+        channelBypassDnd: true,
         styleInformation: bigTextStyleInfo,
         actions: <AndroidNotificationAction>[
           const AndroidNotificationAction(
@@ -1334,12 +1379,14 @@ class AppNotificationService {
             'Decline',
             cancelNotification: true,
             showsUserInterface: true,
+            titleColor: Color(0xFFEF4444),
           ),
           const AndroidNotificationAction(
             actionCallAcceptId,
             'Answer',
             cancelNotification: true,
             showsUserInterface: true,
+            titleColor: Color(0xFF10B981),
           ),
         ],
       );
@@ -1373,6 +1420,64 @@ class AppNotificationService {
     _activeNotifiedCallTimeMs = null;
     try {
       await _notificationsPlugin.cancel(callNotificationId);
+    } catch (_) {}
+  }
+
+  /// Show WhatsApp-style Ongoing Call Notification with Live Chronometer & Hang Up Action
+  static Future<void> showOngoingCallNotification({
+    required String callId,
+    required String callerName,
+    required bool isVideo,
+  }) async {
+    if (!_isInitialized) {
+      await init(isBackground: true);
+    }
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
+    try {
+      final callTypeStr = isVideo ? "Ongoing video call" : "Ongoing voice call";
+      final displayTitle = callerName.isNotEmpty ? callerName : "CNEVOZ Call";
+      final androidDetails = AndroidNotificationDetails(
+        callChannelId,
+        callChannelName,
+        channelDescription: callChannelDescription,
+        importance: Importance.low,
+        priority: Priority.low,
+        category: AndroidNotificationCategory.call,
+        ongoing: true,
+        autoCancel: false,
+        onlyAlertOnce: true,
+        usesChronometer: true,
+        playSound: false,
+        enableVibration: false,
+        color: const Color(0xFF00A884),
+        subText: "CNEVOZ",
+        visibility: NotificationVisibility.public,
+        actions: const <AndroidNotificationAction>[
+          AndroidNotificationAction(
+            actionCallHangupId,
+            'Hang Up',
+            cancelNotification: true,
+            showsUserInterface: false,
+            titleColor: Color(0xFFEF4444),
+          ),
+        ],
+      );
+      await _notificationsPlugin.show(
+        ongoingCallNotificationId,
+        displayTitle,
+        callTypeStr,
+        NotificationDetails(android: androidDetails),
+        payload: jsonEncode({'type': 'ongoing_call', 'callId': callId}),
+      );
+    } catch (e) {
+      debugPrint("showOngoingCallNotification error: $e");
+    }
+  }
+
+  /// Dismiss Ongoing Call Notification
+  static Future<void> dismissOngoingCallNotification() async {
+    try {
+      await _notificationsPlugin.cancel(ongoingCallNotificationId);
     } catch (_) {}
   }
 

@@ -41,12 +41,33 @@ class WatchPartySyncEngine {
     required VideoPlayerController controller,
     required WatchPartyRoomModel room,
     required Function(String status) onSyncLog,
+    bool isHost = false,
   }) {
     if (!controller.value.isInitialized || _isSeeking) return;
 
     final int now = DateTime.now().millisecondsSinceEpoch;
     // Grace period after a local Play/Pause/Seek so in-flight network updates aren't reverted
-    if (now - _lastLocalActionTimestamp < 1500) return;
+    if (now - _lastLocalActionTimestamp < 1800) return;
+
+    // Host is the playback source of truth: never drift-seek or speed-warp the host,
+    // otherwise any host buffer causes an infinite seek -> re-buffer stutter loop.
+    if (isHost) {
+      if (_isCatchingUp) {
+        _isCatchingUp = false;
+        controller.setPlaybackSpeed(1.0);
+      }
+      if (room.isPlaying && !controller.value.isPlaying && !controller.value.isBuffering) {
+        final totalDur = controller.value.duration.inMilliseconds / 1000.0;
+        final curPos = controller.value.position.inMilliseconds / 1000.0;
+        if (!(totalDur > 0 && curPos >= totalDur - 0.5)) {
+          controller.play();
+        }
+      } else if (!room.isPlaying && controller.value.isPlaying) {
+        controller.pause();
+      }
+      onSyncLog(room.isPlaying ? "Hosting • Live" : "Hosting • Paused");
+      return;
+    }
 
     final double totalDurationSec = controller.value.duration.inMilliseconds > 0
         ? controller.value.duration.inMilliseconds / 1000.0
@@ -56,7 +77,7 @@ class WatchPartySyncEngine {
     final double diff = expectedPos - currentPos; // Positive = we are behind host
     final double drift = diff.abs();
 
-    // 1. Check Play / Pause alignment with instant frame-snap
+    // 1. Check Play / Pause alignment
     if (room.isPlaying && !controller.value.isPlaying) {
       // If controller is currently buffering, allow it to fill buffer without seek interruption
       if (controller.value.isBuffering) {
@@ -67,7 +88,7 @@ class WatchPartySyncEngine {
         // Video already reached the end
         return;
       }
-      if (drift > 1.2 && (now - _lastSeekTimestamp > 1500)) {
+      if (drift > 3.0 && (now - _lastSeekTimestamp > 4000)) {
         _isSeeking = true;
         _lastSeekTimestamp = now;
         final targetMs = (expectedPos * 1000).toInt();
@@ -90,7 +111,7 @@ class WatchPartySyncEngine {
         _isCatchingUp = false;
         controller.setPlaybackSpeed(1.0);
       }
-      if (drift > 1.2 && (now - _lastSeekTimestamp > 1500)) {
+      if (drift > 2.0 && (now - _lastSeekTimestamp > 2500)) {
         _lastSeekTimestamp = now;
         final targetMs = (room.currentPositionSeconds * 1000).toInt();
         controller.seekTo(Duration(milliseconds: targetMs));
@@ -99,14 +120,20 @@ class WatchPartySyncEngine {
       return;
     }
 
-    // Never interrupt active buffering with repeated seeks
-    if (controller.value.isBuffering) return;
+    // Never interrupt active buffering with repeated seeks or speed warps
+    if (controller.value.isBuffering) {
+      if (_isCatchingUp) {
+        _isCatchingUp = false;
+        controller.setPlaybackSpeed(1.0);
+      }
+      return;
+    }
 
-    if (now - _lastSeekTimestamp < 1200) return; // Prevent seek storms
+    if (now - _lastSeekTimestamp < 4000) return; // Prevent seek storms
 
-    // 2. Ultra-Tight Drift Correction:
-    // If drift is > 1.2s, snap-seek to the exact expected position
-    if (drift > 1.2) {
+    // 2. Large Drift Correction (> 3.0s):
+    // Snap-seek only when significantly out of sync so normal jitter never flushes the buffer
+    if (drift > 3.0) {
       _isSeeking = true;
       _lastSeekTimestamp = now;
       if (_isCatchingUp) {
@@ -120,7 +147,7 @@ class WatchPartySyncEngine {
           : (expectedPos * 1000).toInt().clamp(0, 86400000);
 
       final targetDuration = Duration(milliseconds: targetMs);
-      onSyncLog("Lockstep Snap -> ${(targetMs / 1000.0).toStringAsFixed(1)}s");
+      onSyncLog("Syncing -> ${(targetMs / 1000.0).toStringAsFixed(1)}s");
 
       controller.seekTo(targetDuration).then((_) {
         if (room.isPlaying && !controller.value.isPlaying) {
@@ -134,24 +161,22 @@ class WatchPartySyncEngine {
       return;
     }
 
-    // 3. Micro-Drift Smooth Catch-up (0.25s - 1.2s) via subtle 1.10x / 0.90x speed tuning
-    if (room.isPlaying && drift >= 0.25 && drift <= 1.2) {
+    // 3. Gentle Smooth Catch-up (0.8s - 3.0s) via subtle 1.06x / 0.94x speed tuning
+    if (room.isPlaying && drift >= 0.8 && drift <= 3.0) {
       if (diff > 0) {
-        // Behind host: speed up dynamically
         if (!_isCatchingUp) {
           _isCatchingUp = true;
-          controller.setPlaybackSpeed(1.10);
-          onSyncLog("⚡ Micro Catch-up (1.10x)");
+          controller.setPlaybackSpeed(1.06);
+          onSyncLog("Catching up (1.06x)");
         }
       } else {
-        // Ahead of host: slow down slightly
         if (!_isCatchingUp) {
           _isCatchingUp = true;
-          controller.setPlaybackSpeed(0.90);
-          onSyncLog("⚡ Micro Catch-up (0.90x)");
+          controller.setPlaybackSpeed(0.94);
+          onSyncLog("Aligning (0.94x)");
         }
       }
-    } else if (drift < 0.20 && _isCatchingUp) {
+    } else if (drift < 0.35 && _isCatchingUp) {
       _isCatchingUp = false;
       controller.setPlaybackSpeed(1.0);
       onSyncLog("Synced • Live");
@@ -163,7 +188,8 @@ class WatchPartySyncEngine {
     required VideoPlayerController Function() getController,
     required WatchPartyRoomModel Function() getRoom,
     required Function(String status) onSyncLog,
-    Duration interval = const Duration(milliseconds: 1200),
+    bool Function()? isHost,
+    Duration interval = const Duration(milliseconds: 2500),
   }) {
     stopHeartbeat();
     _driftCheckTimer = Timer.periodic(interval, (_) {
@@ -174,6 +200,7 @@ class WatchPartySyncEngine {
           controller: controller,
           room: room,
           onSyncLog: onSyncLog,
+          isHost: isHost?.call() ?? false,
         );
       } catch (e) {
         debugPrint("Sync Heartbeat note: $e");

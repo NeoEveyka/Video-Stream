@@ -29,12 +29,22 @@ import android.database.Cursor
 class MainActivity : FlutterFragmentActivity() {
     private val CHANNEL = "video.play.in.link_saver/media_scanner"
     private val PIP_CHANNEL = "video.play.in.link_saver/pip"
+    private val MEDIA_NOTIF_CHANNEL = "video.play.in.link_saver/media_notification"
     private var methodChannel: MethodChannel? = null
     private var pipChannel: MethodChannel? = null
+    private var mediaNotifChannel: MethodChannel? = null
     private var isPipEnabled: Boolean = false
     private var isVideoPlaying: Boolean = false
     private var isCallPip: Boolean = false
     private var currentAspectRatio: Rational = Rational(16, 9)
+
+    private var mediaSession: android.media.session.MediaSession? = null
+    private val MEDIA_NOTIFICATION_ID = 999
+    private val MEDIA_CHANNEL_ID = "media_playback_controls_channel_v3"
+    private val ACTION_MEDIA_REWIND = "video.play.in.link_saver.MEDIA_REWIND"
+    private val ACTION_MEDIA_PLAY_PAUSE = "video.play.in.link_saver.MEDIA_PLAY_PAUSE"
+    private val ACTION_MEDIA_FORWARD = "video.play.in.link_saver.MEDIA_FORWARD"
+    private val ACTION_MEDIA_STOP = "video.play.in.link_saver.MEDIA_STOP"
 
     private var mediaRecorder: android.media.MediaRecorder? = null
     private var currentRecordingPath: String? = null
@@ -116,6 +126,21 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private val mediaNotifReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            when (action) {
+                ACTION_MEDIA_REWIND -> mediaNotifChannel?.invokeMethod("onMediaAction", "rewind_10")
+                ACTION_MEDIA_PLAY_PAUSE -> mediaNotifChannel?.invokeMethod("onMediaAction", "play_pause")
+                ACTION_MEDIA_FORWARD -> mediaNotifChannel?.invokeMethod("onMediaAction", "forward_10")
+                ACTION_MEDIA_STOP -> {
+                    dismissNativeMediaNotification()
+                    mediaNotifChannel?.invokeMethod("onMediaAction", "stop")
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -134,6 +159,34 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         pipChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PIP_CHANNEL)
+        mediaNotifChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MEDIA_NOTIF_CHANNEL)
+
+        mediaNotifChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "showMediaNotification" -> {
+                    val title = call.argument<String>("title") ?: "CNEVOZ Player"
+                    val subtitle = call.argument<String>("subtitle") ?: "Playing in background"
+                    val isPlaying = call.argument<Boolean>("isPlaying") ?: false
+                    val positionMs = (call.argument<Number>("positionMs") ?: 0L).toLong()
+                    val durationMs = (call.argument<Number>("durationMs") ?: 0L).toLong()
+                    val thumbBytes = call.argument<ByteArray>("thumbnailBytes")
+                    showNativeMediaNotification(
+                        title = title,
+                        subtitle = subtitle,
+                        isPlaying = isPlaying,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        thumbBytes = thumbBytes
+                    )
+                    result.success(true)
+                }
+                "dismissMediaNotification" -> {
+                    dismissNativeMediaNotification()
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         val iconChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "video.play.in.link_saver/app_icon")
         iconChannel.setMethodCallHandler { call, result ->
@@ -156,6 +209,20 @@ class MainActivity : FlutterFragmentActivity() {
                 registerReceiver(pipReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
             } else {
                 registerReceiver(pipReceiver, filter)
+            }
+        } catch (_: Exception) {}
+
+        try {
+            val mediaFilter = IntentFilter().apply {
+                addAction(ACTION_MEDIA_REWIND)
+                addAction(ACTION_MEDIA_PLAY_PAUSE)
+                addAction(ACTION_MEDIA_FORWARD)
+                addAction(ACTION_MEDIA_STOP)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(mediaNotifReceiver, mediaFilter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(mediaNotifReceiver, mediaFilter)
             }
         } catch (_: Exception) {}
 
@@ -657,9 +724,219 @@ class MainActivity : FlutterFragmentActivity() {
         pipChannel?.invokeMethod("onPipModeChanged", isInPictureInPictureMode)
     }
 
+    private fun ensureMediaSession(): android.media.session.MediaSession {
+        val existing = mediaSession
+        if (existing != null) return existing
+        val session = android.media.session.MediaSession(this, "CnevozMediaSession")
+        session.setCallback(object : android.media.session.MediaSession.Callback() {
+            override fun onPlay() {
+                mediaNotifChannel?.invokeMethod("onMediaAction", "play_pause")
+            }
+
+            override fun onPause() {
+                mediaNotifChannel?.invokeMethod("onMediaAction", "play_pause")
+            }
+
+            override fun onRewind() {
+                mediaNotifChannel?.invokeMethod("onMediaAction", "rewind_10")
+            }
+
+            override fun onFastForward() {
+                mediaNotifChannel?.invokeMethod("onMediaAction", "forward_10")
+            }
+
+            override fun onSeekTo(pos: Long) {
+                mediaNotifChannel?.invokeMethod("onMediaSeek", pos)
+            }
+
+            override fun onStop() {
+                dismissNativeMediaNotification()
+                mediaNotifChannel?.invokeMethod("onMediaAction", "stop")
+            }
+        })
+        mediaSession = session
+        return session
+    }
+
+    private fun mediaActionPendingIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(action).setPackage(packageName)
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        return PendingIntent.getBroadcast(this, requestCode, intent, flags)
+    }
+
+    private fun showNativeMediaNotification(
+        title: String,
+        subtitle: String,
+        isPlaying: Boolean,
+        positionMs: Long,
+        durationMs: Long,
+        thumbBytes: ByteArray?
+    ) {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (nm.getNotificationChannel(MEDIA_CHANNEL_ID) == null) {
+                    val channel = android.app.NotificationChannel(
+                        MEDIA_CHANNEL_ID,
+                        "Media Playback Controls",
+                        android.app.NotificationManager.IMPORTANCE_LOW
+                    ).apply {
+                        description = "YouTube-style controls for background playback"
+                        setShowBadge(false)
+                        setSound(null, null)
+                        enableVibration(false)
+                    }
+                    nm.createNotificationChannel(channel)
+                }
+            }
+
+            val session = ensureMediaSession()
+            session.isActive = true
+
+            var thumbBitmap: android.graphics.Bitmap? = null
+            if (thumbBytes != null && thumbBytes.isNotEmpty()) {
+                try {
+                    thumbBitmap = android.graphics.BitmapFactory.decodeByteArray(thumbBytes, 0, thumbBytes.size)
+                } catch (_: Exception) {}
+            }
+
+            val metaBuilder = android.media.MediaMetadata.Builder()
+                .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, title)
+                .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, subtitle)
+            if (durationMs > 0L) {
+                metaBuilder.putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, durationMs)
+            }
+            if (thumbBitmap != null) {
+                metaBuilder.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, thumbBitmap)
+            }
+            session.setMetadata(metaBuilder.build())
+
+            val stateCode = if (isPlaying) {
+                android.media.session.PlaybackState.STATE_PLAYING
+            } else {
+                android.media.session.PlaybackState.STATE_PAUSED
+            }
+            val actionsMask =
+                android.media.session.PlaybackState.ACTION_PLAY or
+                    android.media.session.PlaybackState.ACTION_PAUSE or
+                    android.media.session.PlaybackState.ACTION_PLAY_PAUSE or
+                    android.media.session.PlaybackState.ACTION_REWIND or
+                    android.media.session.PlaybackState.ACTION_FAST_FORWARD or
+                    android.media.session.PlaybackState.ACTION_SEEK_TO or
+                    android.media.session.PlaybackState.ACTION_STOP
+            val stateBuilder = android.media.session.PlaybackState.Builder()
+                .setActions(actionsMask)
+                .setState(stateCode, positionMs.coerceAtLeast(0L), if (isPlaying) 1.0f else 0.0f)
+            session.setPlaybackState(stateBuilder.build())
+
+            val openIntent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val openFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val openPendingIntent = PendingIntent.getActivity(this, 900, openIntent, openFlags)
+
+            val rewindPi = mediaActionPendingIntent(ACTION_MEDIA_REWIND, 901)
+            val playPausePi = mediaActionPendingIntent(ACTION_MEDIA_PLAY_PAUSE, 902)
+            val forwardPi = mediaActionPendingIntent(ACTION_MEDIA_FORWARD, 903)
+            val stopPi = mediaActionPendingIntent(ACTION_MEDIA_STOP, 904)
+
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                android.app.Notification.Builder(this, MEDIA_CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                android.app.Notification.Builder(this)
+            }
+
+            val playPauseIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            val playPauseLabel = if (isPlaying) "Pause" else "Play"
+
+            @Suppress("DEPRECATION")
+            builder
+                .setSmallIcon(R.mipmap.launcher_icon)
+                .setContentTitle(title)
+                .setContentText(subtitle)
+                .setSubText("CNEVOZ")
+                .setContentIntent(openPendingIntent)
+                .setDeleteIntent(stopPi)
+                .setOngoing(false)
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
+                .setCategory(android.app.Notification.CATEGORY_TRANSPORT)
+                .addAction(
+                    android.app.Notification.Action.Builder(
+                        android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_rew),
+                        "Rewind 10s",
+                        rewindPi
+                    ).build()
+                )
+                .addAction(
+                    android.app.Notification.Action.Builder(
+                        android.graphics.drawable.Icon.createWithResource(this, playPauseIcon),
+                        playPauseLabel,
+                        playPausePi
+                    ).build()
+                )
+                .addAction(
+                    android.app.Notification.Action.Builder(
+                        android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_ff),
+                        "Forward 10s",
+                        forwardPi
+                    ).build()
+                )
+                .addAction(
+                    android.app.Notification.Action.Builder(
+                        android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
+                        "Close",
+                        stopPi
+                    ).build()
+                )
+                .setStyle(
+                    android.app.Notification.MediaStyle()
+                        .setMediaSession(session.sessionToken)
+                        .setShowActionsInCompactView(0, 1, 2)
+                )
+
+            if (thumbBitmap != null) {
+                builder.setLargeIcon(thumbBitmap)
+            }
+
+            nm.notify(MEDIA_NOTIFICATION_ID, builder.build())
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "showNativeMediaNotification error: ${e.message}")
+        }
+    }
+
+    private fun dismissNativeMediaNotification() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            nm.cancel(MEDIA_NOTIFICATION_ID)
+        } catch (_: Exception) {}
+        try {
+            mediaSession?.isActive = false
+        } catch (_: Exception) {}
+    }
+
     override fun onDestroy() {
         try {
             unregisterReceiver(pipReceiver)
+        } catch (_: Exception) {}
+        try {
+            unregisterReceiver(mediaNotifReceiver)
+        } catch (_: Exception) {}
+        try {
+            dismissNativeMediaNotification()
+            mediaSession?.release()
+            mediaSession = null
         } catch (_: Exception) {}
         try {
             soundEffectPool?.release()

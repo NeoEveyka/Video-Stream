@@ -44,6 +44,7 @@ class LinkCard extends StatefulWidget {
   final int playlistIndex;
   final bool inGrid;
   final bool inPortraitGrid;
+  final bool pinterestMode;
 
   const LinkCard({
     super.key,
@@ -68,6 +69,7 @@ class LinkCard extends StatefulWidget {
     this.playlistIndex = 0,
     this.inGrid = false,
     this.inPortraitGrid = false,
+    this.pinterestMode = false,
   });
 
   @override
@@ -426,6 +428,20 @@ class _LinkCardState extends State<LinkCard> {
         ? link.videoUploadDate!.trim()
         : _formatCardDate(link.createdAt);
 
+    if (widget.pinterestMode) {
+      return _buildPinterestLinkCard(
+        context,
+        theme,
+        link,
+        currentUserId,
+        isBookmarked,
+        displayImageUrl,
+        cardDate,
+        domainHost,
+        isLocked,
+      );
+    }
+
     final isDarkCard = !theme.isLightTheme;
     final cardContent = Container(
       margin: EdgeInsets.only(bottom: inGrid ? 0 : 16),
@@ -497,7 +513,7 @@ class _LinkCardState extends State<LinkCard> {
                                     link.extractedMp4Url ?? link.originalUrl,
                                 fit: BoxFit.contain,
                                 showFullWithBlur: true,
-                                memCacheWidth: 640,
+                                memCacheWidth: 1280,
                               ),
                             ],
                           )
@@ -536,49 +552,6 @@ class _LinkCardState extends State<LinkCard> {
                             spacing: 5,
                             runSpacing: 4,
                             children: [
-                              if (isBookmarked)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 3.5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    gradient: const LinearGradient(
-                                      colors: [
-                                        Color(0xFFFFB800),
-                                        Color(0xFFFF8C00),
-                                      ],
-                                    ),
-                                    borderRadius: BorderRadius.circular(7),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Colors.black45,
-                                        blurRadius: 4,
-                                        offset: Offset(0, 1),
-                                      ),
-                                    ],
-                                  ),
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.bookmark_rounded,
-                                        color: Colors.black,
-                                        size: 11,
-                                      ),
-                                      SizedBox(width: 3),
-                                      Text(
-                                        "SAVED",
-                                        style: TextStyle(
-                                          color: Colors.black,
-                                          fontSize: 9.5,
-                                          fontWeight: FontWeight.w900,
-                                          letterSpacing: 0.3,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
                               if (widget.isPublicPinned &&
                                   widget.showPublicPinOption)
                                 Container(
@@ -747,10 +720,10 @@ class _LinkCardState extends State<LinkCard> {
                                 InAppNotification.show(
                                   context,
                                   title: nextState
-                                      ? "Bookmark Saved 📌"
-                                      : "Removed Bookmark 🔖",
+                                      ? "Saved to Library"
+                                      : "Removed from Library",
                                   message: nextState
-                                      ? "Link saved to My Saved Links!"
+                                      ? "Link bookmarked to My Saved Links."
                                       : "Link removed from My Saved Links.",
                                   type: nextState
                                       ? NotificationType.success
@@ -761,90 +734,42 @@ class _LinkCardState extends State<LinkCard> {
                                 message: isBookmarked
                                     ? "Saved in Library (Tap to remove)"
                                     : "Save to Library",
-                                child: isBookmarked
-                                    ? Container(
-                                        height: 32,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          gradient: const LinearGradient(
-                                            colors: [
-                                              Color(0xFFFFB800),
-                                              Color(0xFFFF8C00),
-                                            ],
-                                            begin: Alignment.topLeft,
-                                            end: Alignment.bottomRight,
-                                          ),
-                                          borderRadius: BorderRadius.circular(
-                                            16,
-                                          ),
-                                          border: Border.all(
-                                            color: Colors.white,
-                                            width: 1.5,
-                                          ),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: const Color(
-                                                0xFFFF9100,
-                                              ).withValues(alpha: 0.65),
-                                              blurRadius: 10,
-                                              spreadRadius: 1,
-                                              offset: const Offset(0, 2),
-                                            ),
-                                          ],
-                                        ),
-                                        child: const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.bookmark_rounded,
-                                              color: Colors.black,
-                                              size: 16,
-                                            ),
-                                            SizedBox(width: 4),
-                                            Text(
-                                              "SAVED",
-                                              style: TextStyle(
-                                                color: Colors.black,
-                                                fontSize: 10.5,
-                                                fontWeight: FontWeight.w900,
-                                                letterSpacing: 0.4,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      )
-                                    : Container(
-                                        width: 32,
-                                        height: 32,
-                                        decoration: BoxDecoration(
-                                          color: Colors.black.withValues(
-                                            alpha: 0.65,
-                                          ),
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: Colors.white.withValues(
-                                              alpha: 0.35,
-                                            ),
-                                            width: 1.0,
-                                          ),
-                                          boxShadow: const [
-                                            BoxShadow(
-                                              color: Colors.black45,
-                                              blurRadius: 5,
-                                              offset: Offset(0, 1.5),
-                                            ),
-                                          ],
-                                        ),
-                                        child: const Center(
-                                          child: Icon(
-                                            Icons.bookmark_add_outlined,
-                                            color: Colors.white,
-                                            size: 17,
-                                          ),
-                                        ),
+                                child: Container(
+                                  width: 32,
+                                  height: 32,
+                                  decoration: BoxDecoration(
+                                    color: isBookmarked
+                                        ? Colors.black.withValues(alpha: 0.78)
+                                        : Colors.black.withValues(alpha: 0.65),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: isBookmarked
+                                          ? const Color(0xFFFFB800).withValues(alpha: 0.9)
+                                          : Colors.white.withValues(alpha: 0.35),
+                                      width: isBookmarked ? 1.3 : 1.0,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: isBookmarked
+                                            ? const Color(0xFFFFB800).withValues(alpha: 0.35)
+                                            : Colors.black45,
+                                        blurRadius: isBookmarked ? 8 : 5,
+                                        offset: const Offset(0, 1.5),
                                       ),
+                                    ],
+                                  ),
+                                  child: Center(
+                                    child: Icon(
+                                      isBookmarked
+                                          ? Icons.bookmark_rounded
+                                          : Icons.bookmark_add_outlined,
+                                      color: isBookmarked
+                                          ? const Color(0xFFFFB800)
+                                          : Colors.white,
+                                      size: 17,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 6),
@@ -1485,7 +1410,7 @@ class _LinkCardState extends State<LinkCard> {
                                             : faviconUrl,
                                         width: 36,
                                         height: 36,
-                                        memCacheWidth: 108,
+                                        memCacheWidth: 256,
                                         fit: BoxFit.cover,
                                       ),
                                     ),
@@ -1672,6 +1597,387 @@ class _LinkCardState extends State<LinkCard> {
 
     return RepaintBoundary(
       child: inGrid ? interactiveCard : Center(child: interactiveCard),
+    );
+  }
+
+  Widget _buildPinterestLinkCard(
+    BuildContext context,
+    ThemeProvider theme,
+    LinkModel link,
+    String currentUserId,
+    bool isBookmarked,
+    String displayImageUrl,
+    String cardDate,
+    String domainHost,
+    bool isLocked,
+  ) {
+    final double aspectRatio = link.isPortrait ? 0.68 : (16 / 10);
+    final bool is18Plus = ContentFilterUtil.is18PlusLink(link);
+    return RepaintBoundary(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          MouseRegion(
+            cursor: SystemMouseCursors.click,
+            onEnter: (_) => setState(() => _isHovered = true),
+            onExit: (_) => setState(() => _isHovered = false),
+            child: AnimatedPressable(
+              scaleFactor: 0.97,
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => _openPlayer(context),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  color: theme.isLightTheme
+                      ? Colors.grey.shade200
+                      : const Color(0xFF141724),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.14),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: AspectRatio(
+                  aspectRatio: aspectRatio,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (displayImageUrl.isNotEmpty)
+                        FastNetworkImage(
+                          imageUrl: displayImageUrl,
+                          videoUrl: link.extractedMp4Url ?? link.originalUrl,
+                          fit: BoxFit.contain,
+                          showFullWithBlur: true,
+                          memCacheWidth: 720,
+                        )
+                      else
+                        _buildDefaultThumbnail(),
+                      if (is18Plus)
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFFFF1744),
+                                      Color(0xFFFF5252),
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Text(
+                                  "18+",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
+                              ),
+                              if (!link.isImage &&
+                                  link.duration != null &&
+                                  link.duration!.trim().isNotEmpty) ...[
+                                const SizedBox(width: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.90),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    link.duration!.trim(),
+                                    style: const TextStyle(
+                                      color: Colors.black87,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        )
+                      else if (!link.isImage &&
+                          link.duration != null &&
+                          link.duration!.trim().isNotEmpty)
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.90),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              link.duration!.trim(),
+                              style: const TextStyle(
+                                color: Colors.black87,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (widget.isPublicPinned && widget.showPublicPinOption)
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.72),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.star_rounded, color: Colors.amber, size: 12),
+                                SizedBox(width: 3),
+                                Text(
+                                  "PINNED",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (isLocked)
+                        Positioned.fill(
+                          child: Container(
+                            color: Colors.black45,
+                            child: const Center(
+                              child: Icon(Icons.lock_rounded, color: Colors.amber, size: 28),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 26,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _showPinterestLinkDetailsSheet(
+                  context,
+                  link,
+                  currentUserId,
+                  displayImageUrl,
+                  cardDate,
+                  domainHost,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  child: Icon(
+                    Icons.more_horiz_rounded,
+                    size: 18,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showPinterestLinkDetailsSheet(
+    BuildContext context,
+    LinkModel link,
+    String currentUserId,
+    String displayImageUrl,
+    String cardDate,
+    String domainHost,
+  ) {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final linkProv = context.watch<LinkProvider>();
+            final saved = _optimisticBookmarked ?? linkProv.isLinkSaved(currentUserId, link);
+            return Container(
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.cardBg,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: AppColors.glassBorder),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (displayImageUrl.isNotEmpty)
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: FastNetworkImage(
+                            imageUrl: displayImageUrl,
+                            width: 56,
+                            height: 76,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 240,
+                          ),
+                        ),
+                      if (displayImageUrl.isNotEmpty) const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              link.cleanTitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              [
+                                if (link.userName.isNotEmpty) link.userName else domainHost,
+                                if (link.category.isNotEmpty) link.category,
+                                if (link.duration != null && link.duration!.isNotEmpty)
+                                  link.duration!,
+                                cardDate,
+                              ].join(' • '),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.primaryLight,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(sheetCtx);
+                            _openPlayer(context);
+                          },
+                          icon: Icon(
+                            link.isImage ? Icons.image_rounded : Icons.play_arrow_rounded,
+                            size: 18,
+                          ),
+                          label: Text(link.isImage ? "View" : "Play"),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          final nextState = !saved;
+                          setState(() => _optimisticBookmarked = nextState);
+                          setSheetState(() {});
+                          context.read<LinkProvider>().toggleBookmarkLink(currentUserId, link);
+                          InAppNotification.show(
+                            context,
+                            title: nextState ? "Saved to Library" : "Removed from Library",
+                            message: nextState
+                                ? "Link bookmarked to My Saved Links."
+                                : "Link removed from My Saved Links.",
+                            type: nextState ? NotificationType.success : NotificationType.info,
+                          );
+                        },
+                        icon: Icon(
+                          saved ? Icons.bookmark_rounded : Icons.bookmark_add_outlined,
+                          size: 17,
+                          color: saved ? const Color(0xFFFFB800) : AppColors.textPrimary,
+                        ),
+                        label: Text(
+                          saved ? "Saved" : "Save",
+                          style: TextStyle(
+                            color: saved ? const Color(0xFFFFB800) : AppColors.textPrimary,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(color: AppColors.glassBorder),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        onPressed: () {
+                          Navigator.pop(sheetCtx);
+                          DirectMediaShareSheet.showForLink(context, link);
+                        },
+                        icon: Icon(Icons.share_rounded, color: AppColors.textPrimary),
+                        tooltip: "Share",
+                      ),
+                      if (widget.isOwner && widget.onDeleteTap != null)
+                        IconButton(
+                          onPressed: () {
+                            Navigator.pop(sheetCtx);
+                            widget.onDeleteTap?.call();
+                          },
+                          icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+                          tooltip: "Delete",
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 

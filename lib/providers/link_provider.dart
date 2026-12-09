@@ -814,6 +814,51 @@ class LinkProvider extends ChangeNotifier {
     }
   }
 
+  /// Batch-deletes multiple links atomically in memory & disk caches, then deletes remotely in chunks
+  Future<void> deleteLinksBatch(
+    List<String> linkIds, {
+    int chunkSize = 10,
+    void Function(int completedCount)? onChunkCompleted,
+  }) async {
+    if (linkIds.isEmpty) return;
+    final idSet = linkIds.toSet();
+
+    _deletedLinkIds.addAll(idSet);
+    _uploadedLinks.removeWhere((item) => idSet.contains(item.id));
+    _savedLinks.removeWhere((item) => idSet.contains(item.id));
+    _publicLinks.removeWhere((item) => idSet.contains(item.id));
+    _watchHistoryLinks.removeWhere((item) => idSet.contains(item.id));
+    _savedLinksVersion++;
+    notifyListeners();
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = _deletedLinkIds.toList().reversed.take(1000).toList();
+      await prefs.setStringList(_deletedIdsKey, list);
+    } catch (_) {}
+
+    await _dbService.deleteLinksBatchCacheOnly(idSet);
+
+    int completed = 0;
+    for (int i = 0; i < linkIds.length; i += chunkSize) {
+      final end = (i + chunkSize > linkIds.length) ? linkIds.length : i + chunkSize;
+      final chunk = linkIds.sublist(i, end);
+
+      await Future.wait(
+        chunk.map((linkId) async {
+          await WatchHistoryService.deleteEntry(linkId);
+          await _dbService.deleteLinkRemote(linkId);
+          if (_currentUserId.isNotEmpty) {
+            await _dbService.deleteWatchHistoryItemFromFirestore(_currentUserId, linkId);
+          }
+        }),
+      );
+
+      completed += chunk.length;
+      onChunkCompleted?.call(completed);
+    }
+  }
+
   // Delete single watch history entry without deleting the main link
   Future<void> deleteWatchHistoryEntry(String linkId, {String? originalUrl}) async {
     _watchHistoryLinks.removeWhere((item) =>

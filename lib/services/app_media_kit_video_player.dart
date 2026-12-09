@@ -19,7 +19,11 @@ class SafeNativePlayer extends NativePlayer {
   SafeNativePlayer({required super.configuration});
 
   @override
-  Future<void> open(Playable playable, {bool play = true, bool synchronized = true}) async {
+  Future<void> open(
+    Playable playable, {
+    bool play = true,
+    bool synchronized = true,
+  }) async {
     if (disposed) return;
     try {
       await super.open(playable, play: play, synchronized: synchronized);
@@ -125,7 +129,10 @@ class SafeNativePlayer extends NativePlayer {
   }
 
   @override
-  Future<void> setAudioTrack(AudioTrack track, {bool synchronized = true}) async {
+  Future<void> setAudioTrack(
+    AudioTrack track, {
+    bool synchronized = true,
+  }) async {
     if (disposed) return;
     try {
       await super.setAudioTrack(track, synchronized: synchronized);
@@ -136,7 +143,10 @@ class SafeNativePlayer extends NativePlayer {
   }
 
   @override
-  Future<void> setSubtitleTrack(SubtitleTrack track, {bool synchronized = true}) async {
+  Future<void> setSubtitleTrack(
+    SubtitleTrack track, {
+    bool synchronized = true,
+  }) async {
     if (disposed) return;
     try {
       await super.setSubtitleTrack(track, synchronized: synchronized);
@@ -147,7 +157,10 @@ class SafeNativePlayer extends NativePlayer {
   }
 
   @override
-  Future<void> setVideoTrack(VideoTrack track, {bool synchronized = true}) async {
+  Future<void> setVideoTrack(
+    VideoTrack track, {
+    bool synchronized = true,
+  }) async {
     if (disposed) return;
     try {
       await super.setVideoTrack(track, synchronized: synchronized);
@@ -165,7 +178,11 @@ class SafeNativePlayer extends NativePlayer {
   }) async {
     if (disposed) return;
     try {
-      await super.setProperty(property, value, waitForInitialization: waitForInitialization);
+      await super.setProperty(
+        property,
+        value,
+        waitForInitialization: waitForInitialization,
+      );
     } on AssertionError catch (e) {
       if (e.message?.toString().contains('has been disposed') == true) return;
       rethrow;
@@ -179,7 +196,10 @@ class SafeNativePlayer extends NativePlayer {
   }) async {
     if (disposed) return;
     try {
-      await super.command(command, waitForInitialization: waitForInitialization);
+      await super.command(
+        command,
+        waitForInitialization: waitForInitialization,
+      );
     } on AssertionError catch (e) {
       if (e.message?.toString().contains('has been disposed') == true) return;
       rethrow;
@@ -270,7 +290,10 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   }
 
   /// High-speed keyframe seek for instantaneous visual preview updates while scrubbing/holding the timeline.
-  static Future<void> seekFast(dynamic idOrController, Duration position) async {
+  static Future<void> seekFast(
+    dynamic idOrController,
+    Duration position,
+  ) async {
     final player = getPlayer(idOrController);
     if (player == null) return;
 
@@ -278,11 +301,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       final dynamic plat = player.platform;
       if (plat != null && plat.disposed != true) {
         final seconds = (position.inMilliseconds / 1000).toStringAsFixed(3);
-        await plat.command([
-          'seek',
-          seconds,
-          'absolute+keyframes',
-        ]);
+        await plat.command(['seek', seconds, 'absolute+keyframes']);
         return;
       }
     } catch (_) {}
@@ -316,7 +335,8 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     final targetMs = position.inMilliseconds;
 
     // Deduplicate identical seeks to same millisecond within 60ms to prevent duplicate demuxer resets
-    if (_lastSeekTargetMs[id] == targetMs && (nowMs - (_lastSeekTimestamp[id] ?? 0)) < 60) {
+    if (_lastSeekTargetMs[id] == targetMs &&
+        (nowMs - (_lastSeekTimestamp[id] ?? 0)) < 60) {
       return;
     }
     _lastSeekTimestamp[id] = nowMs;
@@ -326,11 +346,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       final dynamic plat = player.platform;
       if (plat != null && plat.disposed != true) {
         final seconds = (targetMs / 1000).toStringAsFixed(3);
-        await plat.command([
-          'seek',
-          seconds,
-          'absolute+keyframes',
-        ]);
+        await plat.command(['seek', seconds, 'absolute+keyframes']);
         return;
       }
     } catch (_) {}
@@ -385,7 +401,8 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         }
       } catch (_) {}
     }
-    return _lastActivePlayer ?? (instance._players.isNotEmpty ? instance._players.values.last : null);
+    return _lastActivePlayer ??
+        (instance._players.isNotEmpty ? instance._players.values.last : null);
   }
 
   /// Switches audio track on the underlying MPV player instantly.
@@ -397,7 +414,10 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   }
 
   /// Switches subtitle track on the underlying MPV player instantly.
-  static Future<void> setSubtitleTrack(int textureId, SubtitleTrack track) async {
+  static Future<void> setSubtitleTrack(
+    int textureId,
+    SubtitleTrack track,
+  ) async {
     final player = instance._players[textureId];
     if (player != null) {
       await player.setSubtitleTrack(track);
@@ -449,7 +469,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     final player = Player(
       configuration: const PlayerConfiguration(
         pitch: true,
-        bufferSize: 8 * 1024 * 1024,
+        bufferSize: 64 * 1024 * 1024,
       ),
     );
 
@@ -517,21 +537,21 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         await plat.setProperty('hr-seek', 'no');
         await plat.setProperty('hr-seek-framedrop', 'yes');
         await plat.setProperty('cache', 'yes');
-        await plat.setProperty('cache-secs', '20');
-        await plat.setProperty('demuxer-max-bytes', '12582912');
-        await plat.setProperty('demuxer-max-back-bytes', '4194304');
-        await plat.setProperty('demuxer-readahead-secs', '8');
+        await plat.setProperty('cache-secs', '120');
+        await plat.setProperty('demuxer-max-bytes', '134217728');
+        await plat.setProperty('demuxer-max-back-bytes', '33554432');
+        await plat.setProperty('demuxer-readahead-secs', '60');
         await plat.setProperty('cache-pause', 'yes');
-        await plat.setProperty('cache-pause-wait', '0.5');
+        await plat.setProperty('cache-pause-wait', '0.25');
         await plat.setProperty('cache-pause-initial', 'no');
-        await plat.setProperty('demuxer-lavf-probesize', '524288');
-        await plat.setProperty('demuxer-lavf-analyzeduration', '2');
+        await plat.setProperty('demuxer-lavf-probesize', '131072');
+        await plat.setProperty('demuxer-lavf-analyzeduration', '0.6');
         await plat.setProperty(
           'demuxer-lavf-o',
-          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=2,rw_timeout=10000000',
+          'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=4xx,5xx,reconnect_delay_max=2,http_persistent=1,tcp_nodelay=1,rw_timeout=15000000',
         );
-        await plat.setProperty('demuxer-lavf-buffersize', '65536');
-        await plat.setProperty('stream-buffer-size', '65536');
+        await plat.setProperty('demuxer-lavf-buffersize', '262144');
+        await plat.setProperty('stream-buffer-size', '524288');
         await plat.setProperty('demuxer-reopen-streaming', 'yes');
         await plat.setProperty('tls-verify', 'no');
         await plat.setProperty('network-timeout', '10');
@@ -544,13 +564,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       }
     } catch (_) {}
 
-    await player.open(
-      Media(
-        resource,
-        httpHeaders: httpHeaders,
-      ),
-      play: false,
-    );
+    await player.open(Media(resource, httpHeaders: httpHeaders), play: false);
 
     // Reaffirm force-seekable on loaded network media
     try {
@@ -570,7 +584,8 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   Stream<VideoEvent> videoEventsFor(int textureId) {
     if (_streamControllers[textureId] == null) {
       throw StateError(
-          'VideoPlayer for textureId $textureId is not found, Check if its disposed.');
+        'VideoPlayer for textureId $textureId is not found, Check if its disposed.',
+      );
     }
     return _streamControllers[textureId]!.stream;
   }
@@ -646,7 +661,8 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     final targetMs = position.inMilliseconds;
 
     // Deduplicate identical seeks to same millisecond within 60ms
-    if (_lastSeekTargetMs[textureId] == targetMs && (nowMs - (_lastSeekTimestamp[textureId] ?? 0)) < 60) {
+    if (_lastSeekTargetMs[textureId] == targetMs &&
+        (nowMs - (_lastSeekTimestamp[textureId] ?? 0)) < 60) {
       return;
     }
     _lastSeekTimestamp[textureId] = nowMs;
@@ -656,11 +672,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       final dynamic plat = player.platform;
       if (plat != null && plat.disposed != true) {
         final seconds = (targetMs / 1000).toStringAsFixed(3);
-        await plat.command([
-          'seek',
-          seconds,
-          'absolute+keyframes',
-        ]);
+        await plat.command(['seek', seconds, 'absolute+keyframes']);
         return;
       }
     } catch (_) {}
@@ -692,7 +704,8 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   Widget buildView(int textureId) {
     if (_videoControllers[textureId] == null) {
       throw StateError(
-          'VideoPlayer for textureId $textureId is not found, Check if its disposed.');
+        'VideoPlayer for textureId $textureId is not found, Check if its disposed.',
+      );
     }
     return Video(
       key: ValueKey(_videoControllers[textureId]!),
@@ -745,8 +758,13 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
             completer.complete();
             return;
           }
-          final effectiveDuration = duration ?? (player.state.duration > Duration.zero ? player.state.duration : Duration.zero);
-          final hasDimensions = (width != null && height != null && (width! > 0 || height! > 0));
+          final effectiveDuration =
+              duration ??
+              (player.state.duration > Duration.zero
+                  ? player.state.duration
+                  : Duration.zero);
+          final hasDimensions =
+              (width != null && height != null && (width! > 0 || height! > 0));
           final hasDuration = effectiveDuration > Duration.zero;
 
           // Only complete initialization when BOTH dimensions and duration are resolved,
@@ -756,10 +774,20 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
             fallbackTimer = null;
             _fallbackTimers.remove(textureId);
 
-            final stateW = player.state.width ?? player.state.videoParams.dw ?? player.state.videoParams.w;
-            final stateH = player.state.height ?? player.state.videoParams.dh ?? player.state.videoParams.h;
-            final effWidth = (width != null && width! > 0) ? width! : (stateW != null && stateW > 0 ? stateW : 1920);
-            final effHeight = (height != null && height! > 0) ? height! : (stateH != null && stateH > 0 ? stateH : 1080);
+            final stateW =
+                player.state.width ??
+                player.state.videoParams.dw ??
+                player.state.videoParams.w;
+            final stateH =
+                player.state.height ??
+                player.state.videoParams.dh ??
+                player.state.videoParams.h;
+            final effWidth = (width != null && width! > 0)
+                ? width!
+                : (stateW != null && stateW > 0 ? stateW : 1920);
+            final effHeight = (height != null && height! > 0)
+                ? height!
+                : (stateH != null && stateH > 0 ? stateH : 1080);
 
             if (!streamController.isClosed) {
               streamController.add(
@@ -778,7 +806,8 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       // Fast-start grace timer: if probe takes > 4500ms AND stream actually has tracks/buffer, force initialization!
       fallbackTimer = Timer(const Duration(milliseconds: 4500), () {
         if (!completer.isCompleted) {
-          final hasMedia = player.state.tracks.video.length > 2 ||
+          final hasMedia =
+              player.state.tracks.video.length > 2 ||
               player.state.tracks.audio.length > 2 ||
               player.state.buffer > Duration.zero;
           if (hasMedia) {
@@ -789,159 +818,141 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       _fallbackTimers[textureId] = fallbackTimer;
 
       streamSubscriptions.add(
-        player.stream.duration.listen(
-          (event) {
-            if (event > Duration.zero) {
-              duration = event;
-              _liveDurations[textureId] = event;
-              if (!completer.isCompleted) {
-                notify();
-              }
-            }
-          },
-        ),
-      );
-      streamSubscriptions.add(
-        player.stream.videoParams.listen(
-          (event) {
-            final int? w = (event.dw != null && event.dw! > 0) ? event.dw : event.w;
-            final int? h = (event.dh != null && event.dh! > 0) ? event.dh : event.h;
-            if (w != null && h != null && w > 0 && h > 0) {
-              width = w;
-              height = h;
-              if (!completer.isCompleted) {
-                notify();
-              } else if (!streamController.isClosed) {
-                final curDur = duration ?? (player.state.duration > Duration.zero ? player.state.duration : Duration.zero);
-                streamController.add(
-                  VideoEvent(
-                    eventType: VideoEventType.initialized,
-                    size: Size(w.toDouble(), h.toDouble()),
-                    duration: curDur,
-                  ),
-                );
-              }
-            }
-          },
-        ),
-      );
-      streamSubscriptions.add(
-        player.stream.tracks.listen(
-          (event) {
-            // No video track is available i.e. audio-only media
-            if (event.video.length <= 2 && event.audio.length > 2) {
-              width = 0;
-              height = 0;
+        player.stream.duration.listen((event) {
+          if (event > Duration.zero) {
+            duration = event;
+            _liveDurations[textureId] = event;
+            if (!completer.isCompleted) {
               notify();
             }
-          },
-        ),
+          }
+        }),
       );
       streamSubscriptions.add(
-        player.stream.playing.listen(
-          (event) async {
-            await completer.future;
-            if (!streamController.isClosed) {
-              if (event && isCurrentlyBuffering && !player.state.buffering) {
-                isCurrentlyBuffering = false;
-                streamController.add(
-                  VideoEvent(eventType: VideoEventType.bufferingEnd),
-                );
-              }
-              streamController.add(
-                VideoEvent(
-                  eventType: VideoEventType.isPlayingStateUpdate,
-                  isPlaying: event,
-                ),
-              );
-            }
-          },
-        ),
-      );
-      streamSubscriptions.add(
-        player.stream.completed.listen(
-          (event) async {
-            await completer.future;
-            if (event && !streamController.isClosed) {
-              if (isCurrentlyBuffering) {
-                isCurrentlyBuffering = false;
-                streamController.add(
-                  VideoEvent(eventType: VideoEventType.bufferingEnd),
-                );
-              }
-              streamController.add(
-                VideoEvent(
-                  eventType: VideoEventType.completed,
-                ),
-              );
-            }
-          },
-        ),
-      );
-      streamSubscriptions.add(
-        player.stream.buffering.listen(
-          (event) async {
-            await completer.future;
-            if (!streamController.isClosed) {
-              // Do not show buffering spinner if MPV is actively playing and not stalled
-              if (event && player.state.playing && !player.state.buffering) {
-                return;
-              }
-              if (isCurrentlyBuffering == event) return;
-              isCurrentlyBuffering = event;
-              streamController.add(
-                VideoEvent(
-                  eventType: event
-                      ? VideoEventType.bufferingStart
-                      : VideoEventType.bufferingEnd,
-                ),
-              );
-            }
-          },
-        ),
-      );
-      streamSubscriptions.add(
-        player.stream.buffer.listen(
-          (event) async {
-            await completer.future;
-            if (!streamController.isClosed) {
-              streamController.add(
-                VideoEvent(
-                  eventType: VideoEventType.bufferingUpdate,
-                  buffered: [
-                    DurationRange(
-                      Duration.zero,
-                      event,
-                    ),
-                  ],
-                ),
-              );
-            }
-          },
-        ),
-      );
-      streamSubscriptions.add(
-        player.stream.error.listen(
-          (event) {
-            hasError = true;
-            fallbackTimer?.cancel();
-            fallbackTimer = null;
-            _fallbackTimers.remove(textureId);
-
+        player.stream.videoParams.listen((event) {
+          final int? w = (event.dw != null && event.dw! > 0)
+              ? event.dw
+              : event.w;
+          final int? h = (event.dh != null && event.dh! > 0)
+              ? event.dh
+              : event.h;
+          if (w != null && h != null && w > 0 && h > 0) {
+            width = w;
+            height = h;
             if (!completer.isCompleted) {
-              completer.complete();
-            }
-
-            if (!streamController.isClosed) {
-              streamController.addError(
-                PlatformException(
-                  code: 'MEDIA_KIT_ERROR',
-                  message: event,
+              notify();
+            } else if (!streamController.isClosed) {
+              final curDur =
+                  duration ??
+                  (player.state.duration > Duration.zero
+                      ? player.state.duration
+                      : Duration.zero);
+              streamController.add(
+                VideoEvent(
+                  eventType: VideoEventType.initialized,
+                  size: Size(w.toDouble(), h.toDouble()),
+                  duration: curDur,
                 ),
               );
             }
-          },
-        ),
+          }
+        }),
+      );
+      streamSubscriptions.add(
+        player.stream.tracks.listen((event) {
+          // No video track is available i.e. audio-only media
+          if (event.video.length <= 2 && event.audio.length > 2) {
+            width = 0;
+            height = 0;
+            notify();
+          }
+        }),
+      );
+      streamSubscriptions.add(
+        player.stream.playing.listen((event) async {
+          await completer.future;
+          if (!streamController.isClosed) {
+            if (event && isCurrentlyBuffering && !player.state.buffering) {
+              isCurrentlyBuffering = false;
+              streamController.add(
+                VideoEvent(eventType: VideoEventType.bufferingEnd),
+              );
+            }
+            streamController.add(
+              VideoEvent(
+                eventType: VideoEventType.isPlayingStateUpdate,
+                isPlaying: event,
+              ),
+            );
+          }
+        }),
+      );
+      streamSubscriptions.add(
+        player.stream.completed.listen((event) async {
+          await completer.future;
+          if (event && !streamController.isClosed) {
+            if (isCurrentlyBuffering) {
+              isCurrentlyBuffering = false;
+              streamController.add(
+                VideoEvent(eventType: VideoEventType.bufferingEnd),
+              );
+            }
+            streamController.add(
+              VideoEvent(eventType: VideoEventType.completed),
+            );
+          }
+        }),
+      );
+      streamSubscriptions.add(
+        player.stream.buffering.listen((event) async {
+          await completer.future;
+          if (!streamController.isClosed) {
+            // Do not show buffering spinner if MPV is actively playing and not stalled
+            if (event && player.state.playing && !player.state.buffering) {
+              return;
+            }
+            if (isCurrentlyBuffering == event) return;
+            isCurrentlyBuffering = event;
+            streamController.add(
+              VideoEvent(
+                eventType: event
+                    ? VideoEventType.bufferingStart
+                    : VideoEventType.bufferingEnd,
+              ),
+            );
+          }
+        }),
+      );
+      streamSubscriptions.add(
+        player.stream.buffer.listen((event) async {
+          await completer.future;
+          if (!streamController.isClosed) {
+            streamController.add(
+              VideoEvent(
+                eventType: VideoEventType.bufferingUpdate,
+                buffered: [DurationRange(Duration.zero, event)],
+              ),
+            );
+          }
+        }),
+      );
+      streamSubscriptions.add(
+        player.stream.error.listen((event) {
+          hasError = true;
+          fallbackTimer?.cancel();
+          fallbackTimer = null;
+          _fallbackTimers.remove(textureId);
+
+          if (!completer.isCompleted) {
+            completer.complete();
+          }
+
+          if (!streamController.isClosed) {
+            streamController.addError(
+              PlatformException(code: 'MEDIA_KIT_ERROR', message: event),
+            );
+          }
+        }),
       );
     }
   }

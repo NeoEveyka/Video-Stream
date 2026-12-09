@@ -400,6 +400,9 @@ class _GaiaFlixDetailScreenState extends State<GaiaFlixDetailScreen> {
                       CachedNetworkImage(
                         imageUrl: backdrop,
                         fit: BoxFit.cover,
+                        memCacheWidth: 900,
+                        maxWidthDiskCache: 1200,
+                        fadeInDuration: const Duration(milliseconds: 150),
                         errorWidget: (_, _, _) => Container(color: const Color(0xFF161A23)),
                       ),
                       Container(
@@ -447,6 +450,9 @@ class _GaiaFlixDetailScreenState extends State<GaiaFlixDetailScreen> {
                               width: 100,
                               height: 150,
                               fit: BoxFit.cover,
+                              memCacheWidth: 320,
+                              maxWidthDiskCache: 500,
+                              fadeInDuration: const Duration(milliseconds: 140),
                               errorWidget: (_, _, _) => Container(
                                 width: 100,
                                 height: 150,
@@ -820,6 +826,9 @@ class _GaiaFlixDetailScreenState extends State<GaiaFlixDetailScreen> {
                                           width: 110,
                                           height: 140,
                                           fit: BoxFit.cover,
+                                          memCacheWidth: 300,
+                                          maxWidthDiskCache: 500,
+                                          fadeInDuration: const Duration(milliseconds: 140),
                                           errorWidget: (_, _, _) => Container(
                                             width: 110,
                                             height: 140,
@@ -1015,6 +1024,9 @@ class _GaiaFlixDetailScreenState extends State<GaiaFlixDetailScreen> {
                               width: 100,
                               height: 60,
                               fit: BoxFit.cover,
+                              memCacheWidth: 280,
+                              maxWidthDiskCache: 480,
+                              fadeInDuration: const Duration(milliseconds: 140),
                               errorWidget: (_, _, _) => Container(
                                 width: 100,
                                 height: 60,

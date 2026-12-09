@@ -44,6 +44,7 @@ class PluginFeedCard extends StatefulWidget {
   final PluginMediaItem item;
   final PluginModel? plugin;
   final bool inGrid;
+  final bool pinterestMode;
   final bool showPluginBadge;
   final VoidCallback? onTap;
 
@@ -52,6 +53,7 @@ class PluginFeedCard extends StatefulWidget {
     required this.item,
     this.plugin,
     this.inGrid = false,
+    this.pinterestMode = false,
     this.showPluginBadge = true,
     this.onTap,
   });
@@ -405,6 +407,10 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
             ? PimpbunnyService.sanitizePimpbunnyImageUrl(item.thumbnailUrl)
             : item.thumbnailUrl);
 
+    if (widget.pinterestMode) {
+      return _buildPinterestCard(context, theme, accent, displayImageUrl, isLiveTv);
+    }
+
     return RepaintBoundary(
       child: MouseRegion(
         onEnter: (_) => setState(() => _isHovered = true),
@@ -478,6 +484,393 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
         ),
       ),
     ),
+    );
+  }
+
+  bool get _is18PlusItem {
+    final pId = item.pluginId.toLowerCase();
+    final cat = item.category.toLowerCase();
+    final url = item.originalUrl.toLowerCase();
+    final title = item.title.toLowerCase();
+    return (widget.plugin?.is18Plus == true) ||
+        pId.contains('mydesi') ||
+        pId.contains('tikporn') ||
+        pId.contains('pimpbunny') ||
+        pId.contains('hotpic') ||
+        pId.contains('kamababa') ||
+        pId.contains('desi49') ||
+        pId.contains('pornhub') ||
+        pId.contains('xhamster') ||
+        cat.contains('18+') ||
+        cat.contains('adult') ||
+        cat.contains('nsfw') ||
+        cat.contains('pimpbunny') ||
+        url.contains('mydesi') ||
+        url.contains('tikporn') ||
+        url.contains('pimpbunny') ||
+        url.contains('pornhub') ||
+        url.contains('xhamster') ||
+        url.contains('desi49') ||
+        url.contains('kamababa') ||
+        url.contains('hotpic') ||
+        title.contains('18+') ||
+        title.contains('[18+]');
+  }
+
+  Widget _buildPinterestCard(
+    BuildContext context,
+    ThemeProvider theme,
+    Color accent,
+    String imageUrl,
+    bool isLiveTv,
+  ) {
+    final pId = item.pluginId.toLowerCase();
+    final cat = item.category.toLowerCase();
+    final bool is18Plus = _is18PlusItem;
+    final bool isPosterPortrait = pId.contains('framextv') ||
+        pId.contains('gaiaflix') ||
+        pId.contains('hdhub') ||
+        pId.contains('vegamovie') ||
+        pId.contains('hotpic') ||
+        cat.contains('movie') ||
+        cat.contains('series') ||
+        cat.contains('anime');
+    final double aspectRatio = isPosterPortrait ? 0.67 : (16 / 10);
+
+    final String topBadgeLabel = is18Plus
+        ? '18+'
+        : (item.category.trim().isNotEmpty
+            ? item.category.trim()
+            : _pluginDisplayName);
+
+    return RepaintBoundary(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          MouseRegion(
+            cursor: SystemMouseCursors.click,
+            onEnter: (_) => setState(() => _isHovered = true),
+            onExit: (_) => setState(() => _isHovered = false),
+            child: AnimatedPressable(
+              scaleFactor: 0.97,
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => _handleTap(context),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  color: theme.isLightTheme
+                      ? Colors.grey.shade200
+                      : const Color(0xFF141724),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.14),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: AspectRatio(
+                  aspectRatio: aspectRatio,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (imageUrl.isEmpty)
+                        _buildImage(imageUrl, isLiveTv)
+                      else
+                        FastNetworkImage(
+                          imageUrl: imageUrl,
+                          fit: BoxFit.cover,
+                          memCacheWidth: 720,
+                          enhanceQuality: true,
+                        ),
+                      if (is18Plus)
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFFFF1744),
+                                      Color(0xFFFF5252),
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Text(
+                                  "18+",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
+                              ),
+                              if (item.duration.isNotEmpty) ...[
+                                const SizedBox(width: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.90),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    item.duration,
+                                    style: const TextStyle(
+                                      color: Colors.black87,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        )
+                      else if (item.duration.isNotEmpty)
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.90),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              item.duration,
+                              style: const TextStyle(
+                                color: Colors.black87,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (topBadgeLabel.isNotEmpty)
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Container(
+                            constraints: const BoxConstraints(maxWidth: 120),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.72),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              topBadgeLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Thin Pinterest 3-dot row below thumbnail
+          SizedBox(
+            height: 26,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _showPinterestDetailsSheet(context, accent, imageUrl),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  child: Icon(
+                    Icons.more_horiz_rounded,
+                    size: 18,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showPinterestDetailsSheet(
+    BuildContext context,
+    Color accent,
+    String imageUrl,
+  ) {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final uid = context.read<AuthProvider>().userModel.uid;
+            final isSaved = context.watch<LinkProvider>().isLinkSaved(
+              uid,
+              item.toLinkModel(uid),
+            );
+            return Container(
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.cardBg,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: AppColors.glassBorder),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (imageUrl.isNotEmpty)
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: FastNetworkImage(
+                            imageUrl: imageUrl,
+                            width: 56,
+                            height: 76,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 240,
+                          ),
+                        ),
+                      if (imageUrl.isNotEmpty) const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              [
+                                _pluginDisplayName,
+                                if (item.category.isNotEmpty) item.category,
+                                if (item.duration.isNotEmpty) item.duration,
+                              ].join(' • '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: accent,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (item.description.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                item.description,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: AppColors.textMuted,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(sheetCtx);
+                            _handleTap(context);
+                          },
+                          icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                          label: const Text("Open"),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: accent,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          await _handleSaveToLibrary(context, isSaved: isSaved);
+                          setSheetState(() {});
+                        },
+                        icon: Icon(
+                          isSaved ? Icons.bookmark_rounded : Icons.bookmark_add_outlined,
+                          size: 17,
+                          color: isSaved ? const Color(0xFFFFB800) : AppColors.textPrimary,
+                        ),
+                        label: Text(
+                          isSaved ? "Saved" : "Save",
+                          style: TextStyle(
+                            color: isSaved ? const Color(0xFFFFB800) : AppColors.textPrimary,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(color: AppColors.glassBorder),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        onPressed: () {
+                          Navigator.pop(sheetCtx);
+                          _handleShareToChat(context);
+                        },
+                        icon: Icon(Icons.share_rounded, color: AppColors.textPrimary),
+                        tooltip: "Share",
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -724,30 +1117,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
   }
 
   Widget _buildTopBadges(Color accent) {
-    final pId = item.pluginId.toLowerCase();
-    final cat = item.category.toLowerCase();
-    final url = item.originalUrl.toLowerCase();
-    final title = item.title.toLowerCase();
-
-    final bool is18Plus = (widget.plugin?.is18Plus == true) ||
-        pId.contains('pimpbunny') ||
-        pId.contains('hotpic') ||
-        pId.contains('kamababa') ||
-        pId.contains('desi49') ||
-        pId.contains('pornhub') ||
-        pId.contains('xhamster') ||
-        cat.contains('18+') ||
-        cat.contains('adult') ||
-        cat.contains('nsfw') ||
-        cat.contains('pimpbunny') ||
-        url.contains('pimpbunny') ||
-        url.contains('pornhub') ||
-        url.contains('xhamster') ||
-        url.contains('desi49') ||
-        url.contains('kamababa') ||
-        url.contains('hotpic') ||
-        title.contains('18+') ||
-        title.contains('[18+]');
+    final bool is18Plus = _is18PlusItem;
 
     final bool showPlugin = widget.showPluginBadge;
 

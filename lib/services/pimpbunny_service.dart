@@ -71,6 +71,22 @@ class PimpbunnyService {
     if (url.contains('format=avif')) {
       url = url.replaceAll('format=avif', 'format=webp');
     }
+    // Upgrade Cloudflare /cdn-cgi/image/ width & quality when throttled low
+    if (url.contains('/cdn-cgi/image/')) {
+      url = url.replaceAllMapped(
+        RegExp(r'(width=)(\d+)'),
+        (m) => (int.tryParse(m.group(2) ?? '0') ?? 0) < 1200 ? '${m.group(1)}1200' : m.group(0)!,
+      );
+      url = url.replaceAllMapped(
+        RegExp(r'(quality=)(\d+)'),
+        (m) => (int.tryParse(m.group(2) ?? '0') ?? 0) < 95 ? '${m.group(1)}95' : m.group(0)!,
+      );
+    } else if (url.contains('quality=')) {
+      url = url.replaceAllMapped(
+        RegExp(r'(quality=)(\d+)'),
+        (m) => (int.tryParse(m.group(2) ?? '0') ?? 0) < 95 ? '${m.group(1)}95' : m.group(0)!,
+      );
+    }
     return url;
   }
 

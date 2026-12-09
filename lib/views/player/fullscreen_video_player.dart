@@ -35,6 +35,7 @@ class FullScreenVideoPlayer extends StatefulWidget {
   final VoidCallback? onPrevious;
   final Duration? fallbackDuration;
   final String? thumbnailUrl;
+  final bool ambientModeEnabled;
 
   const FullScreenVideoPlayer({
     super.key,
@@ -43,6 +44,7 @@ class FullScreenVideoPlayer extends StatefulWidget {
     this.aspectRatio = 16 / 9,
     this.title = '',
     this.thumbnailUrl,
+    this.ambientModeEnabled = true,
     this.qualities = const {},
     this.selectedQuality = 'Auto (Adaptive)',
     this.onQualityChanged,
@@ -187,11 +189,15 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
 
   // Horizontal Drag Seeking HUD
   double _dragAccumulator = 0.0;
+  Duration _dragStartPosition = Duration.zero;
+  Duration _dragTargetPosition = Duration.zero;
+  Duration _dragTotalDuration = Duration.zero;
   bool _showSwipeHUD = false;
   String _swipeHUDText = "";
   String _swipeHUDSubtext = "";
   IconData _swipeHUDIcon = Icons.fast_forward_rounded;
   Timer? _swipeHUDTimer;
+  Timer? _doubleTapSeekDebounceTimer;
 
   // Vertical Drag Brightness & Volume HUD
   double _brightness = 0.5;
@@ -639,7 +645,15 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
       }
       final target = _doubleTapBasePosition! + Duration(seconds: _doubleTapAccumulatedSeconds);
       final clamped = target < Duration.zero ? Duration.zero : target;
-      _safeSeekTo(clamped, duration);
+      try {
+        widget.controller.value = widget.controller.value.copyWith(position: clamped);
+      } catch (_) {}
+      _doubleTapSeekDebounceTimer?.cancel();
+      _doubleTapSeekDebounceTimer = Timer(const Duration(milliseconds: 160), () {
+        if (mounted) {
+          _safeSeekTo(clamped, duration);
+        }
+      });
 
       setState(() {
         _showDoubleTapLeft = true;
@@ -663,7 +677,15 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                       : duration)
                 : target)
           : target;
-      _safeSeekTo(clamped, duration);
+      try {
+        widget.controller.value = widget.controller.value.copyWith(position: clamped);
+      } catch (_) {}
+      _doubleTapSeekDebounceTimer?.cancel();
+      _doubleTapSeekDebounceTimer = Timer(const Duration(milliseconds: 160), () {
+        if (mounted) {
+          _safeSeekTo(clamped, duration);
+        }
+      });
 
       setState(() {
         _showDoubleTapRight = true;
@@ -1018,18 +1040,27 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     if (_isLocked) return;
     _dragAccumulator = 0.0;
     _swipeHUDTimer?.cancel();
+    final val = widget.controller.value;
+    if (val.isInitialized) {
+      final livePos = AppMediaKitVideoPlayer.getLivePosition(widget.controller);
+      _dragStartPosition = (livePos != null && livePos > Duration.zero)
+          ? livePos
+          : val.position;
+      _dragTargetPosition = _dragStartPosition;
+      _dragTotalDuration =
+          val.duration > Duration.zero ? val.duration : _effectiveDuration;
+    } else {
+      _dragStartPosition = Duration.zero;
+      _dragTargetPosition = Duration.zero;
+      _dragTotalDuration = Duration.zero;
+    }
   }
 
   Duration _computeDragTarget(
-    VideoPlayerValue val,
     Duration duration,
     int secondsDelta,
   ) {
-    final livePos = AppMediaKitVideoPlayer.getLivePosition(widget.controller);
-    final currentPos = (livePos != null && livePos > Duration.zero)
-        ? livePos
-        : val.position;
-    final newPos = currentPos + Duration(seconds: secondsDelta);
+    final newPos = _dragStartPosition + Duration(seconds: secondsDelta);
     if (newPos < Duration.zero) return Duration.zero;
     if (duration > Duration.zero && newPos >= duration) {
       return duration > const Duration(seconds: 1)
@@ -1046,23 +1077,24 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     final val = widget.controller.value;
     if (!val.isInitialized) return;
 
-    final duration = val.duration > Duration.zero
-        ? val.duration
-        : _effectiveDuration;
+    final duration = _dragTotalDuration > Duration.zero
+        ? _dragTotalDuration
+        : (val.duration > Duration.zero ? val.duration : _effectiveDuration);
     if (duration <= Duration.zero) return;
 
-    final secondsDelta = (_dragAccumulator / 70.0 * 10).round();
-    if (secondsDelta == 0) return;
-
-    final clampedPos = _computeDragTarget(val, duration, secondsDelta);
+    final secondsDelta = (_dragAccumulator / 65.0 * 10).round();
+    final clampedPos = _computeDragTarget(duration, secondsDelta);
+    _dragTargetPosition = clampedPos;
+    _dragTotalDuration = duration;
 
     _swipeHUDTimer?.cancel();
     setState(() {
       _showSwipeHUD = true;
-      _swipeHUDIcon = secondsDelta > 0
+      _swipeHUDIcon = secondsDelta >= 0
           ? Icons.fast_forward_rounded
           : Icons.fast_rewind_rounded;
-      _swipeHUDText = "${secondsDelta > 0 ? '+' : ''}${secondsDelta}s";
+      _swipeHUDText =
+          secondsDelta == 0 ? "0s" : "${secondsDelta > 0 ? '+' : ''}${secondsDelta}s";
       _swipeHUDSubtext =
           "${_formatDuration(clampedPos)} / ${_formatDuration(duration)}";
     });
@@ -1070,10 +1102,10 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
 
   void _onHorizontalDragEnd(DragEndDetails details) {
     if (_isLocked) return;
-    if (_dragAccumulator.abs() < 25) {
+    if (_dragAccumulator.abs() < 20) {
       _dragAccumulator = 0.0;
       _swipeHUDTimer?.cancel();
-      _swipeHUDTimer = Timer(const Duration(milliseconds: 600), () {
+      _swipeHUDTimer = Timer(const Duration(milliseconds: 500), () {
         if (mounted) {
           setState(() {
             _showSwipeHUD = false;
@@ -1086,19 +1118,18 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     final val = widget.controller.value;
     if (!val.isInitialized) return;
 
-    final duration = val.duration > Duration.zero
-        ? val.duration
-        : _effectiveDuration;
+    final duration = _dragTotalDuration > Duration.zero
+        ? _dragTotalDuration
+        : (val.duration > Duration.zero ? val.duration : _effectiveDuration);
     if (duration <= Duration.zero) return;
 
-    final secondsDelta = (_dragAccumulator / 70.0 * 10).round();
+    final secondsDelta = (_dragAccumulator / 65.0 * 10).round();
     if (secondsDelta != 0) {
-      final clampedPos = _computeDragTarget(val, duration, secondsDelta);
-      _safeSeekTo(clampedPos, duration);
+      _safeSeekTo(_dragTargetPosition, duration);
     }
 
     _swipeHUDTimer?.cancel();
-    _swipeHUDTimer = Timer(const Duration(milliseconds: 1100), () {
+    _swipeHUDTimer = Timer(const Duration(milliseconds: 850), () {
       if (mounted) {
         setState(() {
           _showSwipeHUD = false;
@@ -1943,6 +1974,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                 body: Container(
                   color: Colors.black,
                   child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
                     onTap: _onScreenTap,
                     onDoubleTap: () {
                       if (_isDesktop) {
@@ -1977,7 +2009,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                 clipBehavior: Clip.none,
                                 minScale: 1.0,
                                 maxScale: 5.0,
-                                panEnabled: !_isLocked,
+                                panEnabled: !_isLocked && _zoomScale > 1.02,
                                 scaleEnabled: !_isLocked,
                                 onInteractionUpdate: (details) {
                                   if (!_isLocked) {
@@ -2006,6 +2038,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                   controller: widget.controller,
                                   aspectRatio: widget.aspectRatio,
                                   fit: _videoFit,
+                                  ambientModeEnabled: widget.ambientModeEnabled,
                                 ),
                               ),
                             ),
@@ -2174,66 +2207,111 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                         // â”€â”€ Horizontal Drag Seeking Overlay HUD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                         if (_showSwipeHUD && !_isLocked)
                           Center(
-                            child: AnimatedOpacity(
-                              opacity: _showSwipeHUD ? 1.0 : 0.0,
-                              duration: const Duration(milliseconds: 180),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 22,
-                                  vertical: 14,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.85),
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(
-                                    color: Colors.white24,
-                                    width: 1.0,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.5,
-                                      ),
-                                      blurRadius: 12,
-                                      spreadRadius: 2,
+                            child: IgnorePointer(
+                              child: AnimatedOpacity(
+                                opacity: _showSwipeHUD ? 1.0 : 0.0,
+                                duration: const Duration(milliseconds: 140),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(22),
+                                  child: BackdropFilter(
+                                    filter: ImageFilter.blur(
+                                      sigmaX: 8,
+                                      sigmaY: 8,
                                     ),
-                                  ],
-                                ),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          _swipeHUDIcon,
-                                          color: Colors.white,
-                                          size: 26,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 20,
+                                        vertical: 12,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.24,
                                         ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          _swipeHUDText,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 18,
-                                            fontWeight: FontWeight.w800,
-                                            letterSpacing: 0.5,
+                                        borderRadius: BorderRadius.circular(22),
+                                        border: Border.all(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.18,
                                           ),
-                                        ),
-                                      ],
-                                    ),
-                                    if (_swipeHUDSubtext.isNotEmpty) ...[
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        _swipeHUDSubtext,
-                                        style: const TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w600,
+                                          width: 1.0,
                                         ),
                                       ),
-                                    ],
-                                  ],
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                _swipeHUDIcon,
+                                                color: Colors.white,
+                                                size: 22,
+                                              ),
+                                              const SizedBox(width: 7),
+                                              Text(
+                                                _swipeHUDText,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 17,
+                                                  fontWeight: FontWeight.w800,
+                                                  letterSpacing: 0.4,
+                                                  shadows: [
+                                                    Shadow(
+                                                      color: Colors.black54,
+                                                      blurRadius: 6,
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          if (_swipeHUDSubtext.isNotEmpty) ...[
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              _swipeHUDSubtext,
+                                              style: TextStyle(
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.9,
+                                                ),
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                                shadows: const [
+                                                  Shadow(
+                                                    color: Colors.black54,
+                                                    blurRadius: 4,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                          if (_dragTotalDuration >
+                                              Duration.zero) ...[
+                                            const SizedBox(height: 7),
+                                            SizedBox(
+                                              width: 148,
+                                              height: 3.5,
+                                              child: ClipRRect(
+                                                borderRadius:
+                                                    BorderRadius.circular(2),
+                                                child: LinearProgressIndicator(
+                                                  value: (_dragTargetPosition
+                                                              .inMilliseconds /
+                                                          _dragTotalDuration
+                                                              .inMilliseconds)
+                                                      .clamp(0.0, 1.0),
+                                                  backgroundColor: Colors.white
+                                                      .withValues(alpha: 0.2),
+                                                  valueColor:
+                                                      const AlwaysStoppedAnimation<
+                                                        Color
+                                                      >(Color(0xFFFF3B30)),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -3716,11 +3794,13 @@ class _FullscreenVideoRenderer extends StatefulWidget {
   final VideoPlayerController controller;
   final BoxFit fit;
   final double aspectRatio;
+  final bool ambientModeEnabled;
 
   const _FullscreenVideoRenderer({
     required this.controller,
     required this.fit,
     required this.aspectRatio,
+    this.ambientModeEnabled = true,
   });
 
   @override
@@ -3861,16 +3941,63 @@ class _FullscreenVideoRendererState extends State<_FullscreenVideoRenderer> {
         : (_aspectRatio > 0 ? _aspectRatio : widget.aspectRatio);
 
     // Standard Fit (BoxFit.contain) - perfectly fills the screen with genuine natural aspect ratio,
-    // completely eliminating false side black borders on portrait and landscape streams.
+    // and fills any extra letterbox/pillarbox space with Live Ambient Spill.
     if (widget.fit == BoxFit.contain) {
       return Container(
         color: Colors.black,
         alignment: Alignment.center,
-        child: Center(
-          child: AspectRatio(
-            aspectRatio: effectiveAspect,
-            child: RepaintBoundary(child: VideoPlayer(widget.controller)),
-          ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (widget.ambientModeEnabled)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: RepaintBoundary(
+                    child: ClipRect(
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Opacity(
+                            opacity: 0.90,
+                            child: ColorFiltered(
+                              colorFilter: const ColorFilter.matrix(<double>[
+                                1.25, -0.12, -0.12, 0, 8,
+                                -0.12, 1.25, -0.12, 0, 8,
+                                -0.12, -0.12, 1.25, 0, 8,
+                                0, 0, 0, 1, 0,
+                              ]),
+                              child: ImageFiltered(
+                                imageFilter: ImageFilter.blur(
+                                  sigmaX: 30.0,
+                                  sigmaY: 30.0,
+                                  tileMode: TileMode.clamp,
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.cover,
+                                  clipBehavior: Clip.hardEdge,
+                                  child: SizedBox(
+                                    width: 320 * effectiveAspect,
+                                    height: 320,
+                                    child: VideoPlayer(widget.controller),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Container(color: Colors.black.withValues(alpha: 0.20)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            Center(
+              child: AspectRatio(
+                aspectRatio: effectiveAspect,
+                child: RepaintBoundary(child: VideoPlayer(widget.controller)),
+              ),
+            ),
+          ],
         ),
       );
     }

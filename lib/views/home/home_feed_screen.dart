@@ -15,6 +15,7 @@ import '../../providers/theme_provider.dart';
 import '../../providers/direct_chat_provider.dart';
 import '../../providers/hd_movies_provider.dart';
 import '../../services/cloudflare_db_service.dart';
+import '../../services/playback_settings_service.dart';
 import '../../services/watch_history_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/responsive_util.dart';
@@ -24,6 +25,7 @@ import '../../widgets/link_card.dart';
 import '../../widgets/album_card.dart';
 import '../../widgets/edit_link_dialog.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../../widgets/sliver_masonry_grid.dart';
 import '../../widgets/fast_network_image.dart';
 import '../../widgets/in_app_notification.dart';
 import '../../widgets/cnevoz_brand_header.dart';
@@ -155,6 +157,8 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   int _cacheHistoryVersion = 0;
   int _cacheSavedVersion = 0;
   int _cacheLinksVersion = 0;
+  int _cacheAdultFilterVersion = -1;
+  int _cachePluginCount = 0;
 
   void _bumpCacheVersion() {
     _cacheSearchVersion++;
@@ -233,8 +237,15 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   Future<void> _loadEnabledPluginsFeed({bool force = false}) async {
     if (!mounted) return;
     final pluginProv = context.read<PluginProvider>();
+    final bool hide18PlusInPublicFeed =
+        PlaybackSettingsService.filterPublicFeed18Plus ||
+        PlaybackSettingsService.hideAllApp18Plus ||
+        PlaybackSettingsService.hidePlugins18Plus;
     final active = pluginProv.activePlugins
-        .where((p) => !p.isDailyMotion && !p.isArchiveOrg)
+        .where((p) =>
+            !p.isDailyMotion &&
+            !p.isArchiveOrg &&
+            (!hide18PlusInPublicFeed || !p.is18Plus))
         .toList();
     if (active.isEmpty) return;
 
@@ -427,6 +438,15 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     final currentHistoryVersion = _localHistory.length;
     final currentSavedVersion = linkProvider.savedLinksVersion ^ linkProvider.savedLinks.length;
     final currentLinksVersion = sortedLinks.length ^ (sortedLinks.isNotEmpty ? sortedLinks.first.id.hashCode : 0);
+    final bool hide18PlusInPublicFeed =
+        PlaybackSettingsService.filterPublicFeed18Plus ||
+        PlaybackSettingsService.hideAllApp18Plus ||
+        PlaybackSettingsService.hidePlugins18Plus;
+    final currentAdultFilterVersion =
+        (PlaybackSettingsService.filterPublicFeed18Plus ? 1 : 0) |
+        (PlaybackSettingsService.hideAllApp18Plus ? 2 : 0) |
+        (PlaybackSettingsService.hidePlugins18Plus ? 4 : 0);
+    final currentPluginCount = _pluginFeedItems.length;
 
     final needsRebuild = _cachedFeedEntries == null ||
         _cacheSearchVersion != currentSearchVersion ||
@@ -435,7 +455,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
         _cachePinnedVersion != currentPinnedVersion ||
         _cacheHistoryVersion != currentHistoryVersion ||
         _cacheSavedVersion != currentSavedVersion ||
-        _cacheLinksVersion != currentLinksVersion;
+        _cacheLinksVersion != currentLinksVersion ||
+        _cacheAdultFilterVersion != currentAdultFilterVersion ||
+        _cachePluginCount != currentPluginCount;
 
     if (!needsRebuild && _cachedFeedEntries != null) {
       return _cachedFeedEntries!;
@@ -448,10 +470,20 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     _cacheHistoryVersion = currentHistoryVersion;
     _cacheSavedVersion = currentSavedVersion;
     _cacheLinksVersion = currentLinksVersion;
+    _cacheAdultFilterVersion = currentAdultFilterVersion;
+    _cachePluginCount = currentPluginCount;
 
     final feedEntries = <_FeedEntry>[];
 
-    if (_selectedFeedFilter == 'public_posts') {
+    final effectiveSelectedFilter =
+        (hide18PlusInPublicFeed &&
+            _selectedFeedFilter != 'all' &&
+            _selectedFeedFilter != 'public_posts' &&
+            !activePlugins.any((p) => p.id == _selectedFeedFilter))
+        ? 'all'
+        : _selectedFeedFilter;
+
+    if (effectiveSelectedFilter == 'public_posts') {
       // ── Show only user public links and albums ──
       int linkIdx = 0;
       int albumIdx = 0;
@@ -466,16 +498,16 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
           feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
         }
       }
-    } else if (_selectedFeedFilter != 'all') {
+    } else if (effectiveSelectedFilter != 'all') {
       // ── Show only items from the selected enabled plugin ──
       PluginModel? targetPlugin;
       for (final p in activePlugins) {
-        if (p.id == _selectedFeedFilter) {
+        if (p.id == effectiveSelectedFilter) {
           targetPlugin = p;
           break;
         }
       }
-      if (targetPlugin != null) {
+      if (targetPlugin != null && (!hide18PlusInPublicFeed || !targetPlugin.is18Plus)) {
         final rawItems = _pluginFeedItems[targetPlugin.id] ?? [];
         final items = isSearchActive
             ? rawItems.where((it) {
@@ -496,6 +528,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
       final List<PluginModel> activePluginQueueModels = [];
 
       for (final p in activePlugins) {
+        if (hide18PlusInPublicFeed && p.is18Plus) {
+          continue;
+        }
         if (p.isIptv ||
             p.id.toLowerCase().contains('livetv') ||
             p.id.toLowerCase().contains('iptv')) {
@@ -712,6 +747,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
       final isPinned = _pinnedFeedIds.contains(item.id);
       final isOwner = item.userId == authUser.uid;
       return LinkCard(
+        pinterestMode: true,
         link: item,
         inGrid: inGrid,
         inPortraitGrid: inPortraitGrid,
@@ -729,6 +765,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
       final album = entry.album!;
       final isPinned = _pinnedFeedIds.contains(album.id);
       return AlbumCard(
+        compactLibrary: true,
         album: album,
         isGrid: inGrid || inPortraitGrid,
         showPublicPinOption: isAdmin,
@@ -741,6 +778,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
         item: entry.pluginItem!,
         plugin: entry.plugin,
         inGrid: inGrid || inPortraitGrid,
+        pinterestMode: true,
       );
     }
   }
@@ -755,120 +793,79 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     required dynamic authUser,
     required bool isAdmin,
   }) {
-    final sections = _buildFeedSections(feedEntries);
-    final slivers = <Widget>[];
+    final int colCount = isDesktop ? 4 : (isTablet ? 3 : 2);
+    final double colSpacing = isDesktop ? 14.0 : 10.0;
 
-    for (final section in sections) {
-      if (section.isPortrait) {
-        slivers.add(
-          SliverPadding(
-            padding: EdgeInsets.symmetric(
-              horizontal: isDesktop ? 20 : 12,
-              vertical: 6,
-            ),
-            sliver: SliverGrid(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: isDesktop ? 5 : (isTablet ? 3 : 2),
-                childAspectRatio: 0.62,
-                crossAxisSpacing: isDesktop ? 16 : 12,
-                mainAxisSpacing: isDesktop ? 18 : 14,
-              ),
-              delegate: SliverChildBuilderDelegate(
-                (context, sectionIndex) {
-                  final entry = section.entries[sectionIndex];
-                  final globalIndex = section.globalStartIndex + sectionIndex;
-                  return _FeedItemAnimator(
-                    index: globalIndex,
-                    child: _buildFeedCard(
-                      context: context,
-                      entry: entry,
-                      inPortraitGrid: true,
-                      inGrid: true,
-                      authUser: authUser,
-                      isAdmin: isAdmin,
-                    ),
-                  );
-                },
-                childCount: section.entries.length,
-                addAutomaticKeepAlives: true,
-                addRepaintBoundaries: true,
-              ),
-            ),
+    return [
+      SliverPadding(
+        padding: EdgeInsets.symmetric(
+          horizontal: isDesktop ? 20 : 10,
+          vertical: 6,
+        ),
+        sliver: SliverMasonryGrid(
+          crossAxisCount: colCount,
+          crossAxisSpacing: colSpacing,
+          mainAxisSpacing: 4.0,
+          delegate: SliverChildBuilderDelegate(
+            (context, index) {
+              final entry = feedEntries[index];
+              final bool isPortraitEntry =
+                  entry.isPortraitMovie || (entry.link?.isPortrait == true);
+
+              return _FeedItemAnimator(
+                index: index % 6,
+                child: _buildFeedCard(
+                  context: context,
+                  entry: entry,
+                  inPortraitGrid: isPortraitEntry,
+                  inGrid: true,
+                  authUser: authUser,
+                  isAdmin: isAdmin,
+                ),
+              );
+            },
+            childCount: feedEntries.length,
+            addAutomaticKeepAlives: true,
+            addRepaintBoundaries: true,
           ),
-        );
-      } else if (columns > 1 || (!isDesktop && !isTablet && _isCompactFeedGrid)) {
-        final effectiveCols = columns > 1 ? columns : 2;
-        slivers.add(
-          SliverPadding(
-            padding: EdgeInsets.symmetric(
-              horizontal: columns > 1 ? hPad : 12,
-              vertical: 8,
-            ),
-            sliver: SliverGrid(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: effectiveCols,
-                crossAxisSpacing: columns > 1 ? 16 : 10,
-                mainAxisSpacing: columns > 1 ? 16 : 12,
-                mainAxisExtent:
-                    ResponsiveUtil.getFeedCardMainAxisExtent(context),
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildPinterestSkeletonSliver({
+    required bool isDesktop,
+    required bool isTablet,
+    int rowsPerCol = 3,
+  }) {
+    final int colCount = isDesktop ? 4 : (isTablet ? 3 : 2);
+    final double colSpacing = isDesktop ? 14.0 : 10.0;
+    return SliverPadding(
+      padding: EdgeInsets.symmetric(
+        horizontal: isDesktop ? 20 : 10,
+        vertical: 6,
+      ),
+      sliver: SliverToBoxAdapter(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (int c = 0; c < colCount; c++) ...[
+              if (c > 0) SizedBox(width: colSpacing),
+              Expanded(
+                child: Column(
+                  children: [
+                    for (int r = 0; r < rowsPerCol; r++)
+                      _PinterestSkeletonCard(
+                        aspectRatio: ((c + r) % 2 == 0) ? 0.68 : (16 / 10),
+                      ),
+                  ],
+                ),
               ),
-              delegate: SliverChildBuilderDelegate(
-                (context, sectionIndex) {
-                  final entry = section.entries[sectionIndex];
-                  final globalIndex = section.globalStartIndex + sectionIndex;
-                  return _FeedItemAnimator(
-                    index: globalIndex,
-                    child: _buildFeedCard(
-                      context: context,
-                      entry: entry,
-                      inPortraitGrid: false,
-                      inGrid: true,
-                      authUser: authUser,
-                      isAdmin: isAdmin,
-                    ),
-                  );
-                },
-                childCount: section.entries.length,
-                addAutomaticKeepAlives: true,
-                addRepaintBoundaries: true,
-              ),
-            ),
-          ),
-        );
-      } else {
-        slivers.add(
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 6,
-            ),
-            sliver: SliverList(
-              delegate: SliverChildBuilderDelegate(
-                (context, sectionIndex) {
-                  final entry = section.entries[sectionIndex];
-                  final globalIndex = section.globalStartIndex + sectionIndex;
-                  return _FeedItemAnimator(
-                    index: globalIndex,
-                    child: _buildFeedCard(
-                      context: context,
-                      entry: entry,
-                      inPortraitGrid: false,
-                      inGrid: false,
-                      authUser: authUser,
-                      isAdmin: isAdmin,
-                    ),
-                  );
-                },
-                childCount: section.entries.length,
-                addAutomaticKeepAlives: true,
-                addRepaintBoundaries: true,
-              ),
-            ),
-          ),
-        );
-      }
-    }
-    return slivers;
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -1010,8 +1007,15 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
           .toList();
       _loadedPluginIds.add('in.stream.hdhub4u');
     }
+    final bool hide18PlusInPublicFeed =
+        PlaybackSettingsService.filterPublicFeed18Plus ||
+        PlaybackSettingsService.hideAllApp18Plus ||
+        PlaybackSettingsService.hidePlugins18Plus;
     final activePlugins = pluginProv.activePlugins
-        .where((p) => !p.isDailyMotion && !p.isArchiveOrg)
+        .where((p) =>
+            !p.isDailyMotion &&
+            !p.isArchiveOrg &&
+            (!hide18PlusInPublicFeed || !p.is18Plus))
         .toList();
 
     // Trigger background load if newly activated plugins need fetching
@@ -1561,18 +1565,10 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                   // ── Public Feed List (Video Links + Public Albums + Plugins Interspersed) ──
                   if ((linkProvider.isLoading || _isLoadingPlugins || !_initialDataLoaded) &&
                       feedEntries.isEmpty) ...[
-                    SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      sliver: SliverList(
-                        delegate: SliverChildListDelegate(const [
-                          SkeletonLinkCard(),
-                          SkeletonAlbumCard(),
-                          SkeletonLinkCard(),
-                          SkeletonLinkCard(),
-                          SkeletonAlbumCard(),
-                          SkeletonLinkCard(),
-                        ]),
-                      ),
+                    _buildPinterestSkeletonSliver(
+                      isDesktop: isDesktop,
+                      isTablet: isTablet,
+                      rowsPerCol: 3,
                     ),
                   ] else if (feedEntries.isEmpty) ...[
                     SliverToBoxAdapter(
@@ -1832,11 +1828,10 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
 
                     // ── Infinite Scroll Loading Skeleton / Indicator ──
                     if (!isSearchActive && _isLoadingMore) ...[
-                      const SliverPadding(
-                        padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        sliver: SliverToBoxAdapter(
-                          child: SkeletonLinkCard(),
-                        ),
+                      _buildPinterestSkeletonSliver(
+                        isDesktop: isDesktop,
+                        isTablet: isTablet,
+                        rowsPerCol: 1,
                       ),
                     ] else if (!isSearchActive && _displayedCount < feedEntries.length)
                       SliverToBoxAdapter(
@@ -2801,6 +2796,91 @@ class _PublicFeedPluginsSubHeader extends StatelessWidget {
 }
 
 // â”€â”€ Staggered Fade+Slide Animation Wrapper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+class _PinterestSkeletonCard extends StatefulWidget {
+  final double aspectRatio;
+  const _PinterestSkeletonCard({required this.aspectRatio});
+
+  @override
+  State<_PinterestSkeletonCard> createState() => _PinterestSkeletonCardState();
+}
+
+class _PinterestSkeletonCardState extends State<_PinterestSkeletonCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final base = isDark ? const Color(0xFF171A26) : Colors.grey.shade200;
+    final highlight = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.white.withValues(alpha: 0.8);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: AspectRatio(
+              aspectRatio: widget.aspectRatio,
+              child: AnimatedBuilder(
+                animation: _ctrl,
+                builder: (context, _) {
+                  final slide = (_ctrl.value * 2.4) - 1.2;
+                  return Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment(slide - 0.8, -0.3),
+                        end: Alignment(slide + 0.8, 0.3),
+                        colors: [base, highlight, base],
+                        stops: const [0.0, 0.5, 1.0],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 26,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Container(
+                  width: 18,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: base,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _FeedItemAnimator extends StatefulWidget {
   final int index;
   final Widget child;
@@ -5248,16 +5328,20 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
   @override
   Widget build(BuildContext context) {
     final pluginProv = context.watch<PluginProvider>();
-    final isHotPicActive =
-        pluginProv.isPluginActive('com.community.hotpic') ||
-        pluginProv.activePlugins.any((p) => p.isHotPic);
-    final isKamaBabaActive =
-        pluginProv.isPluginActive('com.community.kamababa') ||
-        pluginProv.activePlugins.any((p) => p.isKamaBaba);
-    final isPimpbunnyActive =
-        pluginProv.isPluginActive('com.community.pimpbunny') ||
+    final bool hide18PlusInStories =
+        PlaybackSettingsService.filterPublicFeed18Plus ||
+        PlaybackSettingsService.hideAllApp18Plus ||
+        PlaybackSettingsService.hidePlugins18Plus;
+    final isHotPicActive = !hide18PlusInStories &&
+        (pluginProv.isPluginActive('com.community.hotpic') ||
+        pluginProv.activePlugins.any((p) => p.isHotPic));
+    final isKamaBabaActive = !hide18PlusInStories &&
+        (pluginProv.isPluginActive('com.community.kamababa') ||
+        pluginProv.activePlugins.any((p) => p.isKamaBaba));
+    final isPimpbunnyActive = !hide18PlusInStories &&
+        (pluginProv.isPluginActive('com.community.pimpbunny') ||
         pluginProv.activePlugins.any((p) => p.isPimpbunny) ||
-        pluginProv.installedPlugins.any((p) => p.isPimpbunny && p.isEnabled);
+        pluginProv.installedPlugins.any((p) => p.isPimpbunny && p.isEnabled));
     final isPWStudyActive =
         pluginProv.isPluginActive('in.stream.pwstudy') ||
         pluginProv.activePlugins.any((p) => p.isPWStudy);

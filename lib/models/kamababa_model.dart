@@ -90,20 +90,35 @@ class KamaBabaVideoItem {
         directStreamUrl: json['directStreamUrl']?.toString() ?? '',
       );
 
-  LinkModel toLinkModel(String userId, {String? streamUrl, String? description}) {
+  LinkModel toLinkModel(
+    String userId, {
+    String? streamUrl,
+    String? description,
+    String? uploadDate,
+  }) {
     final effectiveStream = (streamUrl != null && streamUrl.isNotEmpty)
         ? streamUrl
         : (directStreamUrl.isNotEmpty ? directStreamUrl : url);
+    final parts = <String>[
+      'KamaBaba',
+      if (duration.isNotEmpty) duration,
+      if (views.isNotEmpty) '$views views',
+    ];
     return LinkModel(
       id: id.isNotEmpty ? 'kamababa_$id' : 'kamababa_${DateTime.now().millisecondsSinceEpoch}',
       userId: userId,
+      userName: 'KamaBaba',
       title: title.isNotEmpty ? title : 'KamaBaba Video',
-      description: description ?? 'KamaBaba Desi Stream • $duration • $views views',
+      description: (description != null && description.trim().isNotEmpty)
+          ? description
+          : parts.join(' • '),
       originalUrl: url,
       extractedMp4Url: effectiveStream.isNotEmpty ? effectiveStream : null,
       thumbnailUrl: posterUrl,
       category: categories.isNotEmpty ? categories.first : 'Desi',
+      views: LinkModel.parseCompactCount(views),
       duration: duration.isNotEmpty ? duration : null,
+      videoUploadDate: (uploadDate != null && uploadDate.trim().isNotEmpty) ? uploadDate.trim() : null,
       createdAt: DateTime.now(),
       extractedAt: effectiveStream.isNotEmpty ? DateTime.now() : null,
     );

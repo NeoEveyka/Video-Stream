@@ -441,7 +441,6 @@ class WatchPartyProvider extends ChangeNotifier {
         'Accept-Encoding': 'identity',
         'Accept-Language': 'en-US,en;q=0.9',
         'Connection': 'keep-alive',
-        'Cache-Control': 'no-cache',
       });
 
       if (cleanUrl.contains('instagram.com') || cleanUrl.contains('cdninstagram.com')) {
@@ -735,6 +734,7 @@ class WatchPartyProvider extends ChangeNotifier {
           _syncEngine.startHeartbeat(
             getController: () => _videoController!,
             getRoom: () => _currentRoom ?? activeRoom,
+            isHost: () => _isHost,
             onSyncLog: (status) {
               if (_syncStatusText != status) {
                 _syncStatusText = status;
@@ -826,6 +826,7 @@ class WatchPartyProvider extends ChangeNotifier {
         _syncEngine.checkAndCorrectDrift(
           controller: _videoController!,
           room: updatedRoom,
+          isHost: _isHost,
           onSyncLog: (status) {
             _syncStatusText = status;
           },

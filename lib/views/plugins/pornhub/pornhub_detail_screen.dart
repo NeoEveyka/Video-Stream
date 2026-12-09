@@ -212,6 +212,9 @@ class _PornhubDetailScreenState extends State<PornhubDetailScreen> {
                 CachedNetworkImage(
                   imageUrl: poster,
                   fit: BoxFit.cover,
+                  memCacheWidth: 800,
+                  maxWidthDiskCache: 1200,
+                  fadeInDuration: const Duration(milliseconds: 140),
                   httpHeaders: AppConstants.imageHeaders,
                   errorWidget: (context, url, error) => const Center(
                     child: Icon(Icons.play_circle_outline_rounded, size: 50, color: Colors.white24),

@@ -804,6 +804,7 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
 
     final crossAxisCount = isDesktop ? 6 : 3;
     return GridView.builder(
+      cacheExtent: 750,
       padding: const EdgeInsets.fromLTRB(10, 12, 10, 24),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
@@ -840,6 +841,10 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
               CachedNetworkImage(
                 imageUrl: item.backdropUrl,
                 fit: BoxFit.cover,
+                memCacheWidth: 900,
+                maxWidthDiskCache: 1200,
+                fadeInDuration: const Duration(milliseconds: 150),
+                placeholder: (_, _) => Container(color: const Color(0xFF161A23)),
                 errorWidget: (_, _, _) => Container(color: const Color(0xFF161A23)),
               ),
               Container(
@@ -992,6 +997,9 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
                   CachedNetworkImage(
                     imageUrl: item.posterUrl,
                     fit: BoxFit.cover,
+                    memCacheWidth: 320,
+                    maxWidthDiskCache: 600,
+                    fadeInDuration: const Duration(milliseconds: 140),
                     placeholder: (_, _) => Container(
                       color: const Color(0xFF161A23),
                       child: const Center(

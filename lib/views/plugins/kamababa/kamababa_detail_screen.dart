@@ -188,6 +188,9 @@ class _KamaBabaDetailScreenState extends State<KamaBabaDetailScreen> {
               CachedNetworkImage(
                 imageUrl: poster,
                 fit: BoxFit.cover,
+                memCacheWidth: 800,
+                maxWidthDiskCache: 1200,
+                fadeInDuration: const Duration(milliseconds: 140),
                 placeholder: (_, _) => Container(color: cardDark),
                 errorWidget: (_, _, _) => Container(
                   color: cardDark,

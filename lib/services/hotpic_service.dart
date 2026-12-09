@@ -1548,17 +1548,28 @@ class HotPicService {
       int addedCount = 0;
       int videoIndex = 0;
       int photoIndex = 0;
+      final List<String> addedLinkIds = [];
+      final List<LinkModel> addedLinks = [];
 
       for (final item in detail.items) {
         final itemUrl = item.contentUrl.isNotEmpty ? item.contentUrl : detail.album.url;
-        final alreadyInAlbum = linkProv.allRawLinks.any(
-          (l) => l.albumId == destinationAlbum.id && l.originalUrl == itemUrl,
-        );
-        if (alreadyInAlbum) continue;
+        final existingLink = linkProv.allRawLinks
+            .where((l) => l.albumId == destinationAlbum.id && l.originalUrl == itemUrl)
+            .firstOrNull;
+        if (existingLink != null) {
+          if (!addedLinkIds.contains(existingLink.id)) {
+            addedLinkIds.add(existingLink.id);
+            addedLinks.add(existingLink);
+          }
+          continue;
+        }
 
         String itemTitle;
-        if (item.title.trim().isNotEmpty) {
-          itemTitle = StringUtils.cleanMediaTitle(item.title);
+        final rawItemTitle = item.title.trim();
+        final isNumericOnlyTitle = rawItemTitle.isEmpty ||
+            RegExp(r'^[\d\s_\-]+$').hasMatch(rawItemTitle);
+        if (!isNumericOnlyTitle) {
+          itemTitle = StringUtils.cleanMediaTitle(rawItemTitle);
         } else if (item.isVideo) {
           videoIndex++;
           itemTitle = detail.videoCount > 1
@@ -1588,7 +1599,25 @@ class HotPicService {
         );
 
         await linkProv.addLink(newLink);
+        addedLinkIds.add(newLink.id);
+        addedLinks.add(newLink);
         addedCount++;
+      }
+
+      // Persist updated linkIds & cache links on destinationAlbum so AlbumDetailScreen always shows all items
+      if (addedLinkIds.isNotEmpty) {
+        final mergedLinkIds = <String>{
+          ...destinationAlbum.linkIds,
+          ...addedLinkIds,
+        }.toList();
+        final updatedAlbum = destinationAlbum.copyWith(
+          linkIds: mergedLinkIds,
+          coverUrl: destinationAlbum.coverUrl.isNotEmpty
+              ? destinationAlbum.coverUrl
+              : resolvedCover,
+        );
+        await albumProv.updateAlbum(updatedAlbum);
+        albumProv.cacheAlbumLinks(destinationAlbum.id, addedLinks);
       }
 
       if (context.mounted) {
@@ -1622,9 +1651,9 @@ class HotPicService {
     HotPicAlbumItem album,
   ) async {
     try {
-      if (album.url.contains('/album/')) {
+      if (album.url.isNotEmpty && !album.url.toLowerCase().endsWith('.mp4')) {
         final detail = await fetchAlbumDetail(album.url);
-        if (detail != null && context.mounted) {
+        if (detail != null && detail.items.isNotEmpty && context.mounted) {
           return await importAlbumIntoApp(context, detail);
         }
       }
@@ -1675,7 +1704,10 @@ class HotPicService {
           cached.items.isNotEmpty) {
         pool = cached.items;
       } else {
+        final cleanCat = category.trim();
         final futures = <Future<List<HotPicAlbumItem>>>[
+          if (cleanCat.isNotEmpty && cleanCat.toLowerCase() != 'videos' && cleanCat.toLowerCase() != 'all')
+            fetchAlbums(page: 1, category: cleanCat),
           fetchAlbums(page: 1, category: 'Videos'),
           fetchAlbums(page: 2, category: 'Videos'),
           if (hasRealUploader) fetchUserVideos(cleanUploader, page: 1),
@@ -1683,18 +1715,18 @@ class HotPicService {
 
         final results = await Future.wait(futures);
         final combined = <HotPicAlbumItem>[];
-        if (hasRealUploader && results.length > 2) {
-          combined.addAll(results[2]);
+        for (final batch in results) {
+          combined.addAll(batch);
         }
-        combined.addAll(results[0]);
-        combined.addAll(results[1]);
 
         final seenKeys = <String>{};
         final List<LinkModel> items = [];
 
         for (final a in combined) {
           if (a.isLocked) continue;
-          final playableUrl = a.videoUrl.trim();
+          final directMp4 = a.videoUrl.trim();
+          final pageUrl = a.url.trim();
+          final playableUrl = directMp4.isNotEmpty ? directMp4 : pageUrl;
           if (playableUrl.isEmpty) continue;
 
           final itemId = 'hotpic_${a.id}';
@@ -1737,10 +1769,10 @@ class HotPicService {
             userId: 'hotpic_system',
             userName: resolvedUploader,
             title: resolvedTitle,
-            originalUrl: playableUrl,
-            extractedMp4Url: playableUrl,
+            originalUrl: pageUrl.isNotEmpty ? pageUrl : directMp4,
+            extractedMp4Url: directMp4.isNotEmpty ? directMp4 : null,
             thumbnailUrl: thumb,
-            category: 'HotPic / $resolvedUploader',
+            category: cleanCat.isNotEmpty ? 'HotPic / $cleanCat' : 'HotPic / $resolvedUploader',
             createdAt: DateTime.now(),
             isImage: false,
           ));

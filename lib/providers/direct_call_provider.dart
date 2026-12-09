@@ -100,6 +100,8 @@ class DirectCallProvider extends ChangeNotifier {
     _qualitySubscription?.cancel();
     _durationTimer?.cancel();
     PipService.setPipEnabled(enabled: false, isPlaying: false);
+    AppNotificationService.dismissIncomingCallNotification();
+    AppNotificationService.dismissOngoingCallNotification();
     _currentCall = null;
     _incomingCall = null;
     _isInCall = false;
@@ -166,7 +168,9 @@ class DirectCallProvider extends ChangeNotifier {
         if (!AppNotificationService.isAppActivelyInForeground) {
           AppNotificationService.showIncomingCallNotification(
             callId: call.callId,
+            callerId: call.callerId,
             callerName: call.callerName,
+            callerPhoto: call.callerPhoto,
             isVideo: call.callType == DirectCallType.video,
           );
         }
@@ -177,6 +181,7 @@ class DirectCallProvider extends ChangeNotifier {
         _stopIncomingVibration();
         _incomingCall = null;
         AppNotificationService.dismissIncomingCallNotification();
+    AppNotificationService.dismissOngoingCallNotification();
         notifyListeners();
       }
     });
@@ -252,14 +257,7 @@ class DirectCallProvider extends ChangeNotifier {
     _isPipActive = false;
     _callDurationSeconds = 0;
     AppNotificationService.dismissIncomingCallNotification();
-    if (call.callType == DirectCallType.video) {
-      PipService.setPipEnabled(
-        enabled: true,
-        isPlaying: true,
-        aspectRatio: 9 / 16,
-        isCall: true,
-      );
-    }
+    AppNotificationService.dismissOngoingCallNotification();
     _listenToCallSession(call.callId);
     _startDurationTimer();
     notifyListeners();
@@ -273,6 +271,14 @@ class DirectCallProvider extends ChangeNotifier {
           notifyListeners();
         },
       );
+      if (call.callType == DirectCallType.video && _isInCall) {
+        PipService.setPipEnabled(
+          enabled: true,
+          isPlaying: true,
+          aspectRatio: 9 / 16,
+          isCall: true,
+        );
+      }
     } catch (e) {
       debugPrint("answerCall error: $e");
     }
@@ -315,6 +321,7 @@ class DirectCallProvider extends ChangeNotifier {
     final callId = call.callId;
     _incomingCall = null;
     AppNotificationService.dismissIncomingCallNotification();
+    AppNotificationService.dismissOngoingCallNotification();
     _recordCallLog(call.copyWith(status: DirectCallStatus.declined));
     notifyListeners();
     await callService.declineCall(callId);
@@ -337,6 +344,7 @@ class DirectCallProvider extends ChangeNotifier {
     _callSessionSubscription?.cancel();
     _callSessionSubscription = null;
     AppNotificationService.dismissIncomingCallNotification();
+    AppNotificationService.dismissOngoingCallNotification();
 
     final callId = _currentCall?.callId;
     final receiverId = _currentCall?.receiverId;
@@ -376,6 +384,14 @@ class DirectCallProvider extends ChangeNotifier {
         unawaited(AppSoundService.startOutgoingCallingSound());
       } else if (session.status == DirectCallStatus.connected) {
         unawaited(AppSoundService.stopOutgoingCallSounds());
+        final peerName = (_currentUser?.uid == session.callerId)
+            ? session.receiverName
+            : session.callerName;
+        unawaited(AppNotificationService.showOngoingCallNotification(
+          callId: session.callId,
+          callerName: peerName,
+          isVideo: session.callType == DirectCallType.video,
+        ));
         if (session.callType == DirectCallType.video) {
           PipService.setPipEnabled(
             enabled: true,

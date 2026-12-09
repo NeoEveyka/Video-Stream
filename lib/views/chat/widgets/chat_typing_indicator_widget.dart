@@ -56,95 +56,140 @@ class _ChatTypingIndicatorWidgetState extends State<ChatTypingIndicatorWidget>
         ? widget.userName[0].toUpperCase()
         : '?';
 
-    return Padding(
-      padding: const EdgeInsets.only(
-        left: 8.0,
-        right: 48.0,
-        bottom: 8.0,
-        top: 2.0,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          // 1. Mini Profile Avatar with subtle border
-          _buildMiniAvatar(initial, Theme.of(context).brightness == Brightness.dark, currentTheme),
-          const SizedBox(width: 8),
-
-          // 2. Structured Typing Message Bubble (3 floating bouncing wave dots)
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 11,
-            ),
-            decoration: BoxDecoration(
-              color: bubbleColor,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(18),
-                topRight: Radius.circular(18),
-                bottomRight: Radius.circular(18),
-                bottomLeft: Radius.circular(4),
-              ),
-              border: Border.all(
-                color: currentTheme.isLight
-                    ? const Color(0xFFE5DFD3)
-                    : Colors.white.withValues(alpha: 0.08),
-                width: 1.0,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: currentTheme.isLight
-                      ? const Color(0x120A1128)
-                      : Colors.black.withValues(alpha: 0.22),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: AnimatedBuilder(
-              animation: _controller,
-              builder: (context, child) {
-                return Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: List.generate(3, (index) {
-                    // Staggered smooth bouncing sine wave
-                    final phaseShift = index * (math.pi / 2.5);
-                    final wave = math.sin((_controller.value * 2 * math.pi) - phaseShift);
-                    final normalized = ((wave + 1) / 2).clamp(0.0, 1.0);
-                    final yOffset = -3.8 * normalized;
-                    final dotScale = 0.85 + (0.30 * normalized);
-                    final dotOpacity = 0.45 + (0.55 * normalized);
-
-                    return Transform.translate(
-                      offset: Offset(0, yOffset),
-                      child: Transform.scale(
-                        scale: dotScale,
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                          width: 6.5,
-                          height: 6.5,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: dotColor.withValues(alpha: dotOpacity),
-                            boxShadow: [
-                              BoxShadow(
-                                color: dotColor.withValues(alpha: 0.3 * normalized),
-                                blurRadius: 3,
-                                spreadRadius: 0.5,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  }),
-                );
-              },
-            ),
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      builder: (context, enterVal, child) {
+        return Opacity(
+          opacity: enterVal,
+          child: Transform.translate(
+            offset: Offset(0, 8 * (1 - enterVal)),
+            child: child,
           ),
-        ],
+        );
+      },
+      child: Padding(
+        padding: const EdgeInsets.only(
+          left: 6.0,
+          right: 48.0,
+          bottom: 4.0,
+          top: 4.0,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            // 1. Mini Profile Avatar with subtle online ring
+            _buildMiniAvatar(initial, Theme.of(context).brightness == Brightness.dark, currentTheme),
+            const SizedBox(width: 8),
+
+            // 2. Structured Typing Message Bubble (label + 3 floating bouncing wave dots)
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 13,
+                vertical: 9,
+              ),
+              decoration: BoxDecoration(
+                gradient: currentTheme.isLight
+                    ? null
+                    : LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          bubbleColor,
+                          Color.lerp(bubbleColor, currentTheme.accentColor, 0.08) ?? bubbleColor,
+                        ],
+                      ),
+                color: currentTheme.isLight ? bubbleColor : null,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(18),
+                  topRight: Radius.circular(18),
+                  bottomRight: Radius.circular(18),
+                  bottomLeft: Radius.circular(5),
+                ),
+                border: Border.all(
+                  color: currentTheme.isLight
+                      ? const Color(0xFFE2E8F0)
+                      : currentTheme.accentColor.withValues(alpha: 0.22),
+                  width: 1.0,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: currentTheme.isLight
+                        ? const Color(0x120A1128)
+                        : Colors.black.withValues(alpha: 0.24),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Text(
+                    "typing",
+                    style: TextStyle(
+                      color: currentTheme.textSecondary,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  AnimatedBuilder(
+                    animation: _controller,
+                    builder: (context, child) {
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: List.generate(3, (index) {
+                          // Staggered smooth bouncing sine wave
+                          final phaseShift = index * (math.pi / 2.5);
+                          final wave = math.sin((_controller.value * 2 * math.pi) - phaseShift);
+                          final normalized = ((wave + 1) / 2).clamp(0.0, 1.0);
+                          final yOffset = -3.4 * normalized;
+                          final dotScale = 0.85 + (0.28 * normalized);
+                          final dotOpacity = 0.45 + (0.55 * normalized);
+
+                          return Transform.translate(
+                            offset: Offset(0, yOffset),
+                            child: Transform.scale(
+                              scale: dotScale,
+                              child: Container(
+                                margin: const EdgeInsets.symmetric(horizontal: 2.0),
+                                width: 6.0,
+                                height: 6.0,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      dotColor.withValues(alpha: dotOpacity),
+                                      currentTheme.secondaryGlow.withValues(alpha: dotOpacity),
+                                    ],
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: dotColor.withValues(alpha: 0.32 * normalized),
+                                      blurRadius: 3,
+                                      spreadRadius: 0.4,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

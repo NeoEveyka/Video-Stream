@@ -738,17 +738,13 @@ class _DirectCallScreenState extends State<DirectCallScreen>
       children: [
         // ── 1. Fullscreen Main Video (Caller Preview when Calling, or Remote/Swapped when Connected)
         Positioned.fill(
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 400),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            child: KeyedSubtree(
-              key: ValueKey<String>(
-                !isConnected
-                    ? 'pre_connect_fullscreen_local_${callProvider.isFrontCamera}_$hasLocalVideo'
-                    : 'connected_fullscreen_${_isSwapped}_$hasRemoteVideo',
-              ),
-              child: _applyVideoFilterToFeed(
+          child: KeyedSubtree(
+            key: ValueKey<String>(
+              !isConnected
+                  ? 'pre_connect_fullscreen_local_${callProvider.isFrontCamera}_$hasLocalVideo'
+                  : 'connected_fullscreen_${_isSwapped}_$hasRemoteVideo',
+            ),
+            child: _applyVideoFilterToFeed(
                 filterIndex: !isConnected
                     ? _selectedFilterIndex
                     : (!_isSwapped
@@ -823,7 +819,6 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                                   ))),
               ),
             ),
-          ),
         ),
 
         // Subtle Top & Bottom Vignette for High-Contrast UI Readability

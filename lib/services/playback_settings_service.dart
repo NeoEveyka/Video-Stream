@@ -15,6 +15,7 @@ class PlaybackSettingsService {
   static const String _keySmooth4kMode = 'playback_smooth_4k_mode';
   static const String _keyDefaultAudioLanguage = 'playback_default_audio_language';
   static const String _keyPreferredPlaybackSpeed = 'playback_preferred_speed';
+  static const String _keyAmbientMode = 'playback_ambient_mode';
 
   // Privacy & Auto-Save Preferences
   static const String _keyAutoSavePlayedLinks = 'playback_auto_save_played_links';
@@ -33,6 +34,9 @@ class PlaybackSettingsService {
   static bool get autoPlayNext => autoPlayNextNotifier.value;
   static set autoPlayNext(bool val) => autoPlayNextNotifier.value = val;
   static bool muteOnStart = false;
+  static final ValueNotifier<bool> ambientModeNotifier = ValueNotifier<bool>(true);
+  static bool get ambientMode => ambientModeNotifier.value;
+  static set ambientMode(bool val) => ambientModeNotifier.value = val;
   static bool smooth4kMode = true;
   static double preferredPlaybackSpeed = 1.0;
   static String quality = "Ultra HD (2160p 4K / Max Quality)";
@@ -82,6 +86,7 @@ class PlaybackSettingsService {
       hardwareAccel = prefs.getBool(_keyHardwareAccel) ?? true;
       autoPlayNext = prefs.getBool(_keyAutoPlayNext) ?? true;
       muteOnStart = prefs.getBool(_keyMuteOnStart) ?? false;
+      ambientMode = prefs.getBool(_keyAmbientMode) ?? true;
       smooth4kMode = prefs.getBool(_keySmooth4kMode) ?? true;
       quality = prefs.getString(_keyQuality) ?? "Ultra HD (2160p 4K / Max Quality)";
       bufferSize = prefs.getString(_keyBufferSize) ?? "Maximum Data Buffer (30.0 sec - Max Speed)";
@@ -143,6 +148,12 @@ class PlaybackSettingsService {
     muteOnStart = val;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyMuteOnStart, val);
+  }
+
+  static Future<void> setAmbientMode(bool val) async {
+    ambientMode = val;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyAmbientMode, val);
   }
 
   static Future<void> setQuality(String val) async {

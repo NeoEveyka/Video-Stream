@@ -189,29 +189,21 @@ class _LibraryScreenState extends State<LibraryScreen>
               ],
             ),
           )
-        else if (isGrid)
-          ListView.separated(
+        else
+          GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            itemCount: albums.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              childAspectRatio: 0.85,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+            ),
+            itemCount: isGrid ? albums.length : albums.take(4).length,
             itemBuilder: (context, index) => AlbumCard(
               album: albums[index],
-              isHorizontal: false,
-            ),
-          )
-        else
-          SizedBox(
-            height: 224,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              itemCount: albums.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (context, index) => AlbumCard(
-                album: albums[index],
-                isHorizontal: true,
-              ),
+              isGrid: true,
+              compactLibrary: true,
             ),
           ),
       ],

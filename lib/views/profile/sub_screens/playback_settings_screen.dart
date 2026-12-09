@@ -20,6 +20,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
   bool _smooth4kMode = true;
   bool _autoPlayNext = true;
   bool _muteOnStart = false;
+  bool _ambientMode = true;
   String _selectedQuality = "Ultra HD (2160p 4K / Max Quality)";
   String _bufferSize = "Maximum Data Buffer (30.0 sec - Max Speed)";
   String _selectedAudioLanguage = "Default / Auto";
@@ -83,6 +84,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
       _smooth4kMode = PlaybackSettingsService.smooth4kMode;
       _autoPlayNext = PlaybackSettingsService.autoPlayNext;
       _muteOnStart = PlaybackSettingsService.muteOnStart;
+      _ambientMode = PlaybackSettingsService.ambientMode;
       _selectedQuality = PlaybackSettingsService.quality;
       _bufferSize = PlaybackSettingsService.bufferSize;
       _selectedAudioLanguage = PlaybackSettingsService.defaultAudioLanguage;
@@ -351,6 +353,29 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                       title: Text("Start Muted", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
                       subtitle: Text(
                         "Mute video audio by default upon opening",
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                      ),
+                    ),
+                    Divider(color: AppColors.border, height: 1, indent: 60),
+                    SwitchListTile(
+                      activeTrackColor: const Color(0xFF38BDF8),
+                      secondary: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF38BDF8),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.blur_on_rounded, color: Colors.white, size: 17),
+                      ),
+                      value: _ambientMode,
+                      onChanged: (val) async {
+                        setState(() => _ambientMode = val);
+                        await PlaybackSettingsService.setAmbientMode(val);
+                      },
+                      title: Text("Ambient Light Mode", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      subtitle: Text(
+                        "Show live video-reactive ambient glow around the player",
                         style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                     ),

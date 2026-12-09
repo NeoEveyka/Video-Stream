@@ -513,6 +513,7 @@ class Desi49Service {
       userId,
       streamUrl: streamUrl,
       description: detail?.description,
+      uploadDate: detail?.uploadDate,
     );
 
     // Save to local watch history immediately

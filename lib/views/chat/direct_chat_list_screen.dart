@@ -1483,18 +1483,30 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
 
     return Column(
       children: [
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
           decoration: BoxDecoration(
             color: isSelected
-                ? AppColors.primary.withValues(alpha: 0.15)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
+                ? AppColors.primary.withValues(alpha: 0.16)
+                : (unread > 0
+                    ? AppColors.primary.withValues(alpha: 0.06)
+                    : AppColors.cardBg.withValues(alpha: 0.55)),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isSelected
+                  ? AppColors.primary.withValues(alpha: 0.45)
+                  : (unread > 0
+                      ? AppColors.primary.withValues(alpha: 0.22)
+                      : AppColors.glassBorder.withValues(alpha: 0.45)),
+              width: 0.9,
+            ),
           ),
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(16),
               onTap: () async {
                 HapticFeedback.selectionClick();
                 // ⚡ Instant 0ms clear unread on tap
@@ -1605,15 +1617,17 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF0084FF),
+                              gradient: const LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [Color(0xFF007AFF), Color(0xFF38BDF8)],
+                              ),
                               borderRadius: BorderRadius.circular(10),
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(
-                                    0xFF0084FF,
-                                  ).withValues(alpha: 0.35),
-                                  blurRadius: 5,
-                                  offset: const Offset(0, 1),
+                                  color: const Color(0xFF007AFF).withValues(alpha: 0.35),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
                                 ),
                               ],
                             ),
@@ -1636,15 +1650,6 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                 ),
               ),
             ),
-          ),
-        ),
-        // Clean Divider
-        Padding(
-          padding: const EdgeInsets.only(left: 76, right: 20),
-          child: Divider(
-            height: 1,
-            thickness: 0.6,
-            color: AppColors.glassBorder.withValues(alpha: 0.35),
           ),
         ),
       ],

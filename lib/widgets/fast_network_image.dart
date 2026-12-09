@@ -7,6 +7,7 @@ import 'video_thumbnail_widget.dart';
 
 /// Highly optimized network image with disk caching, shimmer placeholder,
 /// smooth fade-in animation, automatic video frame extraction fallback,
+/// HD clarity enhancement (high-DPI decode + FilterQuality.high + subtle contrast/vibrance),
 /// and ambient blurred background mode to show full non-standard/portrait images without cropping.
 class FastNetworkImage extends StatelessWidget {
   final String imageUrl;
@@ -20,6 +21,15 @@ class FastNetworkImage extends StatelessWidget {
   final Widget? customPlaceholder;
   final BorderRadius? borderRadius;
   final bool showFullWithBlur;
+  final bool enhanceQuality;
+
+  /// Subtle HD Clarity filter (+6% contrast, +8% vibrance) for crisp 4K-like thumbnails.
+  static const ColorFilter _hdClarityFilter = ColorFilter.matrix(<double>[
+    1.12677, -0.06065, -0.00612, 0, -7.68,
+    -0.01803, 1.08415, -0.00612, 0, -7.68,
+    -0.01803, -0.06065, 1.13868, 0, -7.68,
+    0, 0, 0, 1, 0,
+  ]);
 
   const FastNetworkImage({
     super.key,
@@ -29,11 +39,12 @@ class FastNetworkImage extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.width,
     this.height,
-    this.memCacheWidth = 320,
+    this.memCacheWidth = 960,
     this.placeholderColor,
     this.customPlaceholder,
     this.borderRadius,
     this.showFullWithBlur = false,
+    this.enhanceQuality = true,
   });
 
   @override
@@ -79,12 +90,15 @@ class FastNetworkImage extends StatelessWidget {
       }
     }
 
-    // Restrict decoded image size in memory while strictly preserving native aspect ratio.
+    // Decode at crisp high-DPI resolution while strictly preserving native aspect ratio.
+    final double dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
     final int effectiveMemWidth = memCacheWidth > 0
-        ? (memCacheWidth > 540 ? memCacheWidth.clamp(60, 2560) : memCacheWidth.clamp(60, 540))
-        : ((width != null && width! > 0 && width! < 1000)
-            ? (width! * 2).toInt().clamp(80, 540)
-            : 480);
+        ? (enhanceQuality
+            ? memCacheWidth.clamp(120, 2560)
+            : memCacheWidth.clamp(60, 2560))
+        : ((width != null && width! > 0 && width! < 1200)
+            ? (width! * dpr * 1.25).round().clamp(160, 2560)
+            : 1080);
 
     final Map<String, String> resolvedHeaders;
     if (DomainResolverService.isHotPicUrl(effectiveUrl) ||
@@ -109,6 +123,20 @@ class FastNetworkImage extends StatelessWidget {
         'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         'Referer': 'https://pimpbunny.com/',
+        'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+      };
+    } else if (effectiveUrl.contains('mydesi') || imageUrl.contains('mydesi')) {
+      resolvedHeaders = const {
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Referer': 'https://mydesi.net/',
+        'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+      };
+    } else if (effectiveUrl.contains('desi49') || effectiveUrl.contains('pvtcdn')) {
+      resolvedHeaders = const {
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Referer': 'https://www.desi49.nl/',
         'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
       };
     } else {
@@ -143,8 +171,8 @@ class FastNetworkImage extends StatelessWidget {
                     height: height,
                     fit: BoxFit.cover,
                     memCacheWidth: effectiveMemWidth,
-                    maxWidthDiskCache: 1280,
-                    maxHeightDiskCache: 1280,
+                    maxWidthDiskCache: 1920,
+                    maxHeightDiskCache: 1920,
                     filterQuality: FilterQuality.medium,
                     fadeInDuration: const Duration(milliseconds: 60),
                     fadeOutDuration: const Duration(milliseconds: 30),
@@ -171,7 +199,7 @@ class FastNetworkImage extends StatelessWidget {
               ),
             ),
           ),
-          // 3. Crisp Full Foreground Image (BoxFit.contain with subtle depth shadow)
+          // 3. Crisp Full Foreground Image (BoxFit.contain with subtle depth shadow & HD clarity)
           Center(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -183,28 +211,54 @@ class FastNetworkImage extends StatelessWidget {
                   ),
                 ],
               ),
-              child: CachedNetworkImage(
-                imageUrl: effectiveUrl,
-                width: width,
-                height: height,
-                fit: BoxFit.contain,
-                alignment: Alignment.center,
-                memCacheWidth: effectiveMemWidth,
-                maxWidthDiskCache: 1280,
-                maxHeightDiskCache: 1280,
-                filterQuality: FilterQuality.medium,
-                fadeInDuration: const Duration(milliseconds: 60),
-                fadeOutDuration: const Duration(milliseconds: 30),
-                httpHeaders: resolvedHeaders,
-                placeholder: (context, url) => customPlaceholder ?? _buildPlaceholder(),
-                errorWidget: (context, url, error) => _buildErrorWidget(
-                  context,
-                  effectiveUrl,
-                  resolvedHeaders,
-                  effectiveMemWidth,
-                  fit: BoxFit.contain,
-                ),
-              ),
+              child: enhanceQuality
+                  ? ColorFiltered(
+                      colorFilter: _hdClarityFilter,
+                      child: CachedNetworkImage(
+                        imageUrl: effectiveUrl,
+                        width: width,
+                        height: height,
+                        fit: BoxFit.contain,
+                        alignment: Alignment.center,
+                        memCacheWidth: effectiveMemWidth,
+                        maxWidthDiskCache: 2560,
+                        maxHeightDiskCache: 2560,
+                        filterQuality: FilterQuality.high,
+                        fadeInDuration: const Duration(milliseconds: 60),
+                        fadeOutDuration: const Duration(milliseconds: 30),
+                        httpHeaders: resolvedHeaders,
+                        placeholder: (context, url) => customPlaceholder ?? _buildPlaceholder(),
+                        errorWidget: (context, url, error) => _buildErrorWidget(
+                          context,
+                          effectiveUrl,
+                          resolvedHeaders,
+                          effectiveMemWidth,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    )
+                  : CachedNetworkImage(
+                      imageUrl: effectiveUrl,
+                      width: width,
+                      height: height,
+                      fit: BoxFit.contain,
+                      alignment: Alignment.center,
+                      memCacheWidth: effectiveMemWidth,
+                      maxWidthDiskCache: 2560,
+                      maxHeightDiskCache: 2560,
+                      filterQuality: FilterQuality.high,
+                      fadeInDuration: const Duration(milliseconds: 60),
+                      fadeOutDuration: const Duration(milliseconds: 30),
+                      httpHeaders: resolvedHeaders,
+                      placeholder: (context, url) => customPlaceholder ?? _buildPlaceholder(),
+                      errorWidget: (context, url, error) => _buildErrorWidget(
+                        context,
+                        effectiveUrl,
+                        resolvedHeaders,
+                        effectiveMemWidth,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
             ),
           ),
         ],
@@ -226,7 +280,7 @@ class FastNetworkImage extends StatelessWidget {
       memCacheHeight: null,
       maxWidthDiskCache: 2560,
       maxHeightDiskCache: 2560,
-      filterQuality: FilterQuality.low,
+      filterQuality: enhanceQuality ? FilterQuality.high : FilterQuality.medium,
       fadeInDuration: const Duration(milliseconds: 60),
       fadeOutDuration: const Duration(milliseconds: 30),
       httpHeaders: resolvedHeaders,
@@ -240,6 +294,10 @@ class FastNetworkImage extends StatelessWidget {
         customFallback: resolvedFallback,
       ),
     );
+
+    if (enhanceQuality) {
+      image = ColorFiltered(colorFilter: _hdClarityFilter, child: image);
+    }
 
     if (borderRadius != null) {
       image = ClipRRect(borderRadius: borderRadius!, child: image);
@@ -332,20 +390,79 @@ class FastNetworkImage extends StatelessWidget {
   }
 
   Widget _buildPlaceholder() {
-    return Container(
+    return _ShimmerPlaceholderBox(
       width: width,
       height: height,
-      decoration: BoxDecoration(
-        color: placeholderColor ?? AppColors.surface,
-        borderRadius: borderRadius,
-      ),
-      child: Center(
-        child: Icon(
-          Icons.video_library_rounded,
-          color: AppColors.textMuted.withValues(alpha: 0.3),
-          size: (height != null && height! < 60) ? 18 : 28,
-        ),
-      ),
+      baseColor: placeholderColor ?? AppColors.surface,
+      borderRadius: borderRadius,
+    );
+  }
+}
+
+class _ShimmerPlaceholderBox extends StatefulWidget {
+  final double? width;
+  final double? height;
+  final Color baseColor;
+  final BorderRadius? borderRadius;
+
+  const _ShimmerPlaceholderBox({
+    this.width,
+    this.height,
+    required this.baseColor,
+    this.borderRadius,
+  });
+
+  @override
+  State<_ShimmerPlaceholderBox> createState() => _ShimmerPlaceholderBoxState();
+}
+
+class _ShimmerPlaceholderBoxState extends State<_ShimmerPlaceholderBox>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1250),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final base = isDark
+        ? widget.baseColor
+        : Colors.grey.shade200;
+    final highlight = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.white.withValues(alpha: 0.75);
+
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        final slide = (_ctrl.value * 2.4) - 1.2;
+        return Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: BoxDecoration(
+            borderRadius: widget.borderRadius,
+            gradient: LinearGradient(
+              begin: Alignment(slide - 0.8, -0.3),
+              end: Alignment(slide + 0.8, 0.3),
+              colors: [base, highlight, base],
+              stops: const [0.0, 0.5, 1.0],
+            ),
+          ),
+        );
+      },
     );
   }
 }

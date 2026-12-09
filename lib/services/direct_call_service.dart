@@ -769,6 +769,14 @@ class DirectCallService {
 
     final callId = "call_${caller.uid}_${DateTime.now().millisecondsSinceEpoch}";
 
+    if (_peerConnection != null) {
+      try {
+        await _peerConnection?.close();
+        await _peerConnection?.dispose();
+      } catch (_) {}
+      _peerConnection = null;
+    }
+
     await initMedia(video: callType == DirectCallType.video, audio: true);
 
     _peerConnection = await createPeerConnection(_iceServers);
@@ -810,9 +818,9 @@ class DirectCallService {
         try {
           event.track.enabled = true;
         } catch (_) {}
-        // Force rebind so native texture recognizes the newly arrived video track
-        remoteRenderer.srcObject = null;
-        remoteRenderer.srcObject = _remoteStream;
+        if (remoteRenderer.srcObject != _remoteStream) {
+          remoteRenderer.srcObject = _remoteStream;
+        }
       } else if (remoteRenderer.srcObject == null && _remoteStream != null) {
         remoteRenderer.srcObject = _remoteStream;
       }
@@ -820,8 +828,9 @@ class DirectCallService {
       _remoteStream?.onAddTrack = (track) {
         if (track.kind == 'video') {
           _isRemoteVideoOff = false;
-          remoteRenderer.srcObject = null;
-          remoteRenderer.srcObject = _remoteStream;
+          if (remoteRenderer.srcObject != _remoteStream) {
+            remoteRenderer.srcObject = _remoteStream;
+          }
           _callSessionController.add(_activeCall);
           onConnectionChange?.call(true);
         } else if (track.kind == 'audio') {
@@ -852,15 +861,13 @@ class DirectCallService {
       }
       if (remoteRenderer.srcObject != stream) {
         remoteRenderer.srcObject = stream;
-      } else {
-        remoteRenderer.srcObject = null;
-        remoteRenderer.srcObject = stream;
       }
       stream.onAddTrack = (track) {
         if (track.kind == 'video') {
           _isRemoteVideoOff = false;
-          remoteRenderer.srcObject = null;
-          remoteRenderer.srcObject = stream;
+          if (remoteRenderer.srcObject != stream) {
+            remoteRenderer.srcObject = stream;
+          }
           _callSessionController.add(_activeCall);
           onConnectionChange?.call(true);
         }
@@ -1049,6 +1056,14 @@ class DirectCallService {
       _currentRemoteUserId = callerId;
     }
 
+    if (_peerConnection != null) {
+      try {
+        await _peerConnection?.close();
+        await _peerConnection?.dispose();
+      } catch (_) {}
+      _peerConnection = null;
+    }
+
     await initMedia(video: callType == DirectCallType.video, audio: true);
 
     _peerConnection = await createPeerConnection(_iceServers);
@@ -1090,9 +1105,9 @@ class DirectCallService {
         try {
           event.track.enabled = true;
         } catch (_) {}
-        // Force rebind so native texture recognizes the newly arrived video track
-        remoteRenderer.srcObject = null;
-        remoteRenderer.srcObject = _remoteStream;
+        if (remoteRenderer.srcObject != _remoteStream) {
+          remoteRenderer.srcObject = _remoteStream;
+        }
       } else if (remoteRenderer.srcObject == null && _remoteStream != null) {
         remoteRenderer.srcObject = _remoteStream;
       }
@@ -1100,8 +1115,9 @@ class DirectCallService {
       _remoteStream?.onAddTrack = (track) {
         if (track.kind == 'video') {
           _isRemoteVideoOff = false;
-          remoteRenderer.srcObject = null;
-          remoteRenderer.srcObject = _remoteStream;
+          if (remoteRenderer.srcObject != _remoteStream) {
+            remoteRenderer.srcObject = _remoteStream;
+          }
           _callSessionController.add(_activeCall);
           onConnectionChange?.call(true);
         } else if (track.kind == 'audio') {
@@ -1131,15 +1147,13 @@ class DirectCallService {
       }
       if (remoteRenderer.srcObject != stream) {
         remoteRenderer.srcObject = stream;
-      } else {
-        remoteRenderer.srcObject = null;
-        remoteRenderer.srcObject = stream;
       }
       stream.onAddTrack = (track) {
         if (track.kind == 'video') {
           _isRemoteVideoOff = false;
-          remoteRenderer.srcObject = null;
-          remoteRenderer.srcObject = stream;
+          if (remoteRenderer.srcObject != stream) {
+            remoteRenderer.srcObject = stream;
+          }
           _callSessionController.add(_activeCall);
           onConnectionChange?.call(true);
         } else if (track.kind == 'audio') {
@@ -1182,18 +1196,7 @@ class DirectCallService {
       }
     };
 
-    // 1. Attach local tracks to peer connection FIRST so that senders carry stream references (a=msid)
-    if (_localStream != null) {
-      for (final track in _localStream!.getTracks()) {
-        try {
-          await _peerConnection!.addTrack(track, _localStream!);
-        } catch (trackErr) {
-          debugPrint("DirectCallService answerCall addTrack note: $trackErr");
-        }
-      }
-    }
-
-    // 2. If offer SDP has not yet arrived over WebSocket (e.g. app launched from killed state via notification),
+    // 1. If offer SDP has not yet arrived over WebSocket (e.g. app launched from killed state via notification),
     // request the offer immediately from the caller and wait smoothly for up to 4 seconds.
     if (_pendingOfferSDP == null || _pendingOfferSDP!.isEmpty) {
       debugPrint("⏳ answerCall: waiting for offer SDP from caller ($callerId)...");
@@ -1208,7 +1211,7 @@ class DirectCallService {
       }
     }
 
-    // 3. Set remote description with the offer SDP
+    // 2. Set remote description with the offer SDP FIRST (Unified Plan: creates transceivers with matching mids)
     if (_pendingOfferSDP != null && _pendingOfferSDP!.isNotEmpty) {
       try {
         final offerDesc = RTCSessionDescription(_pendingOfferSDP!, 'offer');
@@ -1217,9 +1220,22 @@ class DirectCallService {
         await _flushQueuedCandidates();
       } catch (e) {
         debugPrint("answerCall setRemoteDescription error: $e");
+        return;
       }
     } else {
       debugPrint("⚠️ WARNING: answerCall has no pending offer SDP!");
+      return;
+    }
+
+    // 3. Attach local tracks to peer connection AFTER setRemoteDescription so they bind to the offer's transceivers
+    if (_localStream != null) {
+      for (final track in _localStream!.getTracks()) {
+        try {
+          await _peerConnection!.addTrack(track, _localStream!);
+        } catch (trackErr) {
+          debugPrint("DirectCallService answerCall addTrack note: $trackErr");
+        }
+      }
     }
 
     // 4. Create answer and optimize for HD video & studio Opus audio

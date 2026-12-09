@@ -323,6 +323,8 @@ class MydesiService {
     String streamUrl = video.directStreamUrl;
     String title = video.title;
     String posterUrl = video.posterUrl;
+    String duration = video.duration;
+    String views = video.views;
     String description = '';
     String uploadDate = '';
     final List<String> tags = [];
@@ -422,6 +424,39 @@ class MydesiService {
           }
         }
 
+        // Metadata extraction (Title, Duration, Views, UploadDate, Description)
+        if (title.isEmpty || title == 'Mydesi Video') {
+          final h1 = document.querySelector('h1.entry-title, h1')?.text.trim() ?? '';
+          final ogTitle = document.querySelector('meta[property="og:title"]')?.attributes['content']?.trim() ?? '';
+          final rawTitle = h1.isNotEmpty ? h1 : ogTitle;
+          if (rawTitle.isNotEmpty) {
+            title = rawTitle.replaceAll(RegExp(r'\s*[-|–]\s*(?:Mydesi|Watch Free.*)$', caseSensitive: false), '').trim();
+          }
+        }
+        if (duration.isEmpty) {
+          duration = document.querySelector('.duration, meta[itemprop="duration"]')?.text.trim() ??
+              document.querySelector('meta[itemprop="duration"]')?.attributes['content']?.trim() ??
+              '';
+        }
+        if (views.isEmpty) {
+          views = document.querySelector('.views-number, .views')?.text.trim() ??
+              document.querySelector('meta[itemprop="interactionCount"]')?.attributes['content']?.trim() ??
+              '';
+        }
+        if (uploadDate.isEmpty) {
+          uploadDate = document.querySelector('meta[itemprop="uploadDate"]')?.attributes['content']?.trim() ??
+              document.querySelector('time, .date, .entry-date')?.text.trim() ??
+              '';
+          if (uploadDate.contains('T')) {
+            uploadDate = uploadDate.split('T').first;
+          }
+        }
+        if (description.isEmpty) {
+          description = document.querySelector('meta[property="og:description"]')?.attributes['content']?.trim() ??
+              document.querySelector('.video-description, .entry-content p')?.text.trim() ??
+              '';
+        }
+
         // Tags
         final tagElements = document.querySelectorAll('.tags-list a, .video-tags a, a[href*="/tag/"]');
         for (final t in tagElements) {
@@ -451,6 +486,8 @@ class MydesiService {
     final videoItem = video.copyWith(
       title: title,
       posterUrl: posterUrl,
+      duration: duration,
+      views: views,
       directStreamUrl: streamUrl,
       tags: tags.isNotEmpty ? tags : video.tags,
       categories: categories.isNotEmpty ? categories : video.categories,
@@ -623,6 +660,7 @@ class MydesiService {
       userId,
       streamUrl: streamUrl,
       description: detail?.description,
+      uploadDate: detail?.uploadDate,
     );
 
     // Save to local watch history immediately

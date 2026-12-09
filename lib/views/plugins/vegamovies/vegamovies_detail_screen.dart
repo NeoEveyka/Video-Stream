@@ -1,4 +1,4 @@
-import 'dart:ui';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -66,10 +66,13 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
               borderRadius: BorderRadius.circular(16),
               child: InteractiveViewer(
                 maxScale: 4.0,
-                child: Image.network(
-                  imageUrl,
+                child: CachedNetworkImage(
+                  imageUrl: imageUrl,
                   fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const Center(
+                  memCacheWidth: 1080,
+                  fadeInDuration: const Duration(milliseconds: 140),
+                  placeholder: (_, _) => const Center(child: CircularProgressIndicator()),
+                  errorWidget: (_, _, _) => const Center(
                     child: Icon(Icons.broken_image_rounded, color: Colors.white, size: 48),
                   ),
                 ),
@@ -104,21 +107,24 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
     HapticFeedback.mediumImpact();
 
     try {
+      final fallbackUrls = _detail?.qualityLinks
+              .where((item) => item.downloadUrl != q.downloadUrl)
+              .map((item) => item.downloadUrl)
+              .toList() ??
+          const <String>[];
       final directStreamUrl = await VegaMoviesService.instance.resolvePlayableStreamUrl(
         q.downloadUrl,
         title: "${widget.movie.title} (${q.quality})",
+        serverUrls: fallbackUrls,
       );
 
       if (!mounted) return;
       setState(() => _resolvingQuality = null);
 
       if (directStreamUrl != null && directStreamUrl.isNotEmpty) {
-        final Map<String, String> qualitiesMap = {};
-        if (_detail != null) {
-          for (final item in _detail!.qualityLinks) {
-            qualitiesMap[item.quality] = item.downloadUrl;
-          }
-        }
+        final Map<String, String> qualitiesMap = {
+          q.quality: directStreamUrl,
+        };
 
         final auth = context.read<AuthProvider>().userModel;
         final link = LinkModel(
@@ -142,18 +148,17 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
           VideoPlayerScreen.route(
             link: link,
             isTempPlayback: true,
-            initialQualities: qualitiesMap.isNotEmpty ? qualitiesMap : null,
+            initialQualities: qualitiesMap,
           ),
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text("Could not extract stream for ${q.quality}. Opening download page..."),
+            content: Text("Could not extract playable stream for ${q.quality}. Try another quality."),
             backgroundColor: Colors.amber.shade800,
             behavior: SnackBarBehavior.floating,
           ),
         );
-        VegaMoviesService.instance.openExternalUrl(q.downloadUrl);
       }
     } catch (e) {
       if (mounted) {
@@ -209,7 +214,13 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
           ),
         );
       } else {
-        VegaMoviesService.instance.openExternalUrl(ep.playableUrl);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Could not extract stream for ${ep.title}. Try another server."),
+            backgroundColor: Colors.amber.shade800,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
     } catch (e) {
       if (mounted) setState(() => _resolvingQuality = null);
@@ -298,18 +309,17 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
               background: Stack(
                 fit: StackFit.expand,
                 children: [
-                  // Blurred Background Poster
+                  // Low-res Cached Backdrop Poster (zero GPU BackdropFilter lag)
                   if (movie.posterUrl.isNotEmpty)
-                    Image.network(
-                      VegaMoviesService.getDisplayPosterUrl(movie.posterUrl),
+                    CachedNetworkImage(
+                      imageUrl: VegaMoviesService.getDisplayPosterUrl(movie.posterUrl),
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(color: AppColors.surface),
+                      memCacheWidth: 120,
+                      fadeInDuration: const Duration(milliseconds: 140),
+                      errorWidget: (_, _, _) => Container(color: AppColors.surface),
                     ),
-                  BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                    child: Container(
-                      color: Colors.black.withValues(alpha: 0.55),
-                    ),
+                  Container(
+                    color: Colors.black.withValues(alpha: 0.62),
                   ),
                   // Dark Vignette Gradient
                   Positioned.fill(
@@ -355,10 +365,14 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
                           ),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(12),
-                            child: Image.network(
-                              VegaMoviesService.getDisplayPosterUrl(movie.posterUrl),
+                            child: CachedNetworkImage(
+                              imageUrl: VegaMoviesService.getDisplayPosterUrl(movie.posterUrl),
                               fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => Container(
+                              memCacheWidth: 320,
+                              maxWidthDiskCache: 500,
+                              fadeInDuration: const Duration(milliseconds: 140),
+                              placeholder: (_, _) => Container(color: AppColors.surfaceLight),
+                              errorWidget: (_, _, _) => Container(
                                 color: AppColors.surfaceLight,
                                 child: const Icon(Icons.movie_rounded, color: Colors.white54, size: 36),
                               ),
@@ -755,12 +769,20 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
                                     borderRadius: BorderRadius.circular(10),
                                     child: Stack(
                                       children: [
-                                        Image.network(
-                                          imgUrl,
+                                        CachedNetworkImage(
+                                          imageUrl: imgUrl,
                                           height: 110,
                                           width: 180,
                                           fit: BoxFit.cover,
-                                          errorBuilder: (_, _, _) => Container(
+                                          memCacheWidth: 420,
+                                          maxWidthDiskCache: 700,
+                                          fadeInDuration: const Duration(milliseconds: 140),
+                                          placeholder: (_, _) => Container(
+                                            width: 180,
+                                            height: 110,
+                                            color: AppColors.surfaceLight,
+                                          ),
+                                          errorWidget: (_, _, _) => Container(
                                             width: 180,
                                             height: 110,
                                             color: AppColors.surfaceLight,

@@ -178,9 +178,10 @@ class DirectChatService {
     }
   }
 
-  /// Check if the user is actively viewing this specific chat in foreground at the latest messages
-  bool isCurrentlyViewingChat(String chatId, [String? senderId]) {
-    if (!_isAppInForeground || !_isViewingLatestMessages || _activeChatId == null) {
+  /// Check if the user is currently inside this specific chat screen in foreground
+  /// (regardless of scroll position — used to suppress notifications while inside the chat).
+  bool isInsideChatScreen(String chatId, [String? senderId]) {
+    if (!_isAppInForeground || _activeChatId == null) {
       return false;
     }
     if (_activeChatId == chatId) return true;
@@ -197,6 +198,12 @@ class DirectChatService {
       return true;
     }
     return false;
+  }
+
+  /// Check if the user is actively viewing this specific chat in foreground at the latest messages
+  bool isCurrentlyViewingChat(String chatId, [String? senderId]) {
+    if (!_isViewingLatestMessages) return false;
+    return isInsideChatScreen(chatId, senderId);
   }
 
   /// Sets or clears the active chat screen currently viewed by the user
@@ -946,7 +953,8 @@ class DirectChatService {
       }
     }
 
-    // Check if the user is actively viewing this chat in real time at the latest messages
+    // Check if the user is currently inside this chat screen (or viewing latest messages)
+    final isInsideChat = isInsideChatScreen(chatId, msg.senderId);
     final isViewing = isCurrentlyViewingChat(chatId, msg.senderId);
 
     // Decrypt ciphertext for local phone display with fallback key if rawChatId was different
@@ -1068,11 +1076,11 @@ class DirectChatService {
       }
     }
 
-    // 5. Trigger notification for incoming message when user is not viewing chat
+    // 5. Trigger notification ONLY when user is outside this chat screen
     // Triggered for real-time messages and recent offline catchup syncs (deduplicated by messageId)
     final msgAgeMin = DateTime.now().difference(msg.createdAt).inMinutes;
     final isEligibleSync = !isOfflineSync || msgAgeMin < 60;
-    if (isFromOther && !isViewing && isEligibleSync && !suppressNotification) {
+    if (isFromOther && !isInsideChat && isEligibleSync && !suppressNotification) {
       final senderName = msg.senderName.isNotEmpty ? msg.senderName : 'Friend';
       var displayBody = displayMsg.text.isNotEmpty ? displayMsg.text : '';
       if (displayBody.isEmpty) {
@@ -1111,7 +1119,7 @@ class DirectChatService {
         senderPhoto: msg.senderPhoto,
         originalTimestamp: msg.createdAt,
       ));
-    } else if (isViewing) {
+    } else if (isInsideChat) {
       unawaited(AppNotificationService.clearChatNotification(chatId));
       if (isFromOther && !isOfflineSync) {
         unawaited(AppSoundService.playInChatMessageSound());

@@ -257,6 +257,22 @@ class HdMoviesProvider extends ChangeNotifier {
       initialQualitiesMap[q.quality] = q.url;
     }
 
+    // Pre-warm HubCloud / Gamerxyt resolution immediately so it runs in parallel with page transition
+    final allServerUrls = <String>{
+      ...quality.serverUrls,
+      for (final q in qualitiesList) ...[
+        if (q.url.isNotEmpty) q.url,
+        ...q.serverUrls,
+      ],
+    }.toList();
+    final epTargetTitle =
+        "${mediaItem.cleanTitle}$epLabel (${quality.quality})";
+    _service.prefetchStreamUrl(
+      quality.url,
+      title: epTargetTitle,
+      serverUrls: allServerUrls,
+    );
+
     // Immediately navigate to player with smooth transition
     if (context.mounted) {
       Navigator.push(

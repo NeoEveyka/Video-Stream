@@ -100,9 +100,11 @@ class HomeInstalledPluginsSection extends StatelessWidget {
   /// Organizes installed plugins so HDHub4u and FrameXTV are always present and at index 0 & 1,
   /// while excluding extractor/utility plugins like Dailymotion and Archive.org
   List<PluginModel> _getOrderedInstalledPlugins(PluginProvider pluginProv) {
+    final bool hideAdultPlugins = PlaybackSettingsService.hideAdultContent;
     final list = List<PluginModel>.from(
       pluginProv.installedPlugins.where(
         (p) =>
+            (!hideAdultPlugins || !p.is18Plus) &&
             !p.isDailyMotion &&
             !p.isArchiveOrg &&
             !p.id.toLowerCase().contains('dailymotion') &&

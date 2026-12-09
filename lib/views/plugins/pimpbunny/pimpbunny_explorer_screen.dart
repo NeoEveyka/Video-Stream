@@ -575,7 +575,7 @@ class _PimpbunnyExplorerScreenState extends State<PimpbunnyExplorerScreen> {
                     ? FastNetworkImage(
                         imageUrl: PimpbunnyService.sanitizePimpbunnyImageUrl(creator.avatarUrl),
                         fit: BoxFit.cover,
-                        memCacheWidth: 200,
+                        memCacheWidth: 720,
                         placeholderColor: const Color(0xFF1E202B),
                         customPlaceholder: Container(
                           color: const Color(0xFF1E202B),

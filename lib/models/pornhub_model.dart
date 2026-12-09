@@ -103,20 +103,36 @@ class PornhubVideoItem {
             const [],
       );
 
-  LinkModel toLinkModel(String userId, {String? streamUrl, String? description}) {
+  LinkModel toLinkModel(
+    String userId, {
+    String? streamUrl,
+    String? description,
+    String? uploadDate,
+  }) {
     final effectiveStream = (streamUrl != null && streamUrl.isNotEmpty && streamUrl != url)
         ? streamUrl
         : (directStreamUrl.isNotEmpty && directStreamUrl != url ? directStreamUrl : null);
+    final parts = <String>[
+      'Pornhub',
+      if (duration.isNotEmpty) duration,
+      if (views.isNotEmpty) views,
+      if (uploader.isNotEmpty) uploader,
+    ];
     return LinkModel(
       id: id.isNotEmpty ? 'pornhub_$id' : 'pornhub_${DateTime.now().millisecondsSinceEpoch}',
       userId: userId,
+      userName: uploader.isNotEmpty ? uploader : 'Pornhub',
       title: title.isNotEmpty ? title : 'Pornhub Video',
-      description: description ?? 'Pornhub Stream • $duration • $views${uploader.isNotEmpty ? ' • $uploader' : ''}',
+      description: (description != null && description.trim().isNotEmpty)
+          ? description
+          : parts.join(' • '),
       originalUrl: url,
       extractedMp4Url: (effectiveStream != null && effectiveStream.isNotEmpty) ? effectiveStream : null,
       thumbnailUrl: posterUrl,
-      category: '18+ / Adult',
+      category: categories.isNotEmpty ? categories.first : '18+ / Adult',
+      views: LinkModel.parseCompactCount(views),
       duration: duration.isNotEmpty ? duration : null,
+      videoUploadDate: (uploadDate != null && uploadDate.trim().isNotEmpty) ? uploadDate.trim() : null,
       createdAt: DateTime.now(),
       extractedAt: (effectiveStream != null && effectiveStream.isNotEmpty) ? DateTime.now() : null,
     );
