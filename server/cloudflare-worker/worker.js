@@ -6,14 +6,12 @@ import { connect } from "cloudflare:sockets";
  *  Features:
  *    - Full Glassmorphic Web Admin Panel UI (Served at / and /admin)
  *    - Cloudflare D1 Serverless SQL Database Full Integration
- *    - Edge JWT & Master Admin PIN Auth (PIN: 9900)
- *    - Admin Management APIs: Users, Stream Links, Albums, Coupons, Config, Direct SQL Console
- *    - Client REST APIs: Auth, OTP, Profile, Links, Proxy Streaming
+ *    - Edge JWT Auth & Environment-Configured Secrets
+ *    - Admin Management APIs: Users, Stream Links, Albums, Coupons, Config, Wallet, SQL Console
+ *    - Client REST APIs: Auth, OTP, Profile, Links, Wallet, Razorpay, Proxy Streaming
  * ============================================================
  */
 
-const DEFAULT_JWT_SECRET = "linkstream_cf_edge_jwt_secret_key_2026_secure";
-const ADMIN_MASTER_PIN = "9900";
 const ADMIN_AUTHORIZED_EMAILS = [
   "jupiterbania472@gmail.com",
   "jupiterbania009@gmail.com",
@@ -21,16 +19,28 @@ const ADMIN_AUTHORIZED_EMAILS = [
   "heyeveyka@gmail.com"
 ];
 
+function configError(name) {
+  const err = new Error(`Server misconfigured: ${name} is not set.`);
+  err.isConfigError = true;
+  return err;
+}
+
 function getJwtSecret(env) {
-  return env?.JWT_SECRET || DEFAULT_JWT_SECRET;
+  const secret = env?.JWT_SECRET ? String(env.JWT_SECRET).trim() : "";
+  if (!secret) throw configError("JWT_SECRET");
+  return secret;
 }
 
 function getMasterAdminPin(env) {
-  return env?.ADMIN_MASTER_PIN || ADMIN_MASTER_PIN;
+  const pin = env?.ADMIN_MASTER_PIN ? String(env.ADMIN_MASTER_PIN).trim() : "";
+  if (!pin) throw configError("ADMIN_MASTER_PIN");
+  return pin;
 }
 
 function getGmailSender(env) {
-  return env?.GMAIL_SENDER || "heyeveyka@gmail.com";
+  const sender = env?.GMAIL_SENDER ? String(env.GMAIL_SENDER).trim() : "";
+  if (!sender) throw configError("GMAIL_SENDER");
+  return sender;
 }
 
 function getGmailAppPass(env) {
@@ -38,11 +48,13 @@ function getGmailAppPass(env) {
   if (envPass && envPass.length >= 16) {
     return envPass;
   }
-  return "hnvuaqsecqucaxgt";
+  throw configError("GMAIL_APP_PASS");
 }
 
 function getResendApiKey(env) {
-  return env?.RESEND_API_KEY || "re_bEqvRpRT_3rJZJ9TyaDLzZL6ZhJFirjpw";
+  const key = env?.RESEND_API_KEY ? String(env.RESEND_API_KEY).trim() : "";
+  if (!key) throw configError("RESEND_API_KEY");
+  return key;
 }
 
 const CORS_HEADERS = {
@@ -62,11 +74,32 @@ const BROWSER_HEADERS = {
   "Sec-Fetch-Site": "cross-site",
 };
 
-// ── In-Memory Rate Limiter (Edge Sliding-Window) ──────────────────────────────
+// ── In-Memory Rate Limiter (Edge Sliding-Window with Pruning) ─────────────────
 const rateLimitMap = new Map();
+const RATE_LIMIT_MAX_ENTRIES = 5000;
+
+function pruneRateLimitMap(now) {
+  for (const [k, v] of rateLimitMap.entries()) {
+    if (now > v.resetTime) {
+      rateLimitMap.delete(k);
+    }
+  }
+  if (rateLimitMap.size > RATE_LIMIT_MAX_ENTRIES) {
+    const excess = rateLimitMap.size - RATE_LIMIT_MAX_ENTRIES;
+    let removed = 0;
+    for (const k of rateLimitMap.keys()) {
+      rateLimitMap.delete(k);
+      removed++;
+      if (removed >= excess) break;
+    }
+  }
+}
 
 function checkRateLimit(key, maxRequests = 10, windowMs = 60000) {
   const now = Date.now();
+  if (rateLimitMap.size > 1000) {
+    pruneRateLimitMap(now);
+  }
   const record = rateLimitMap.get(key) || { count: 0, resetTime: now + windowMs };
   if (now > record.resetTime) {
     record.count = 1;
@@ -87,32 +120,94 @@ function getClientIP(request) {
 }
 
 // ── SSRF Security Blocker for Proxying ──────────────────────────────────────
+function isBlockedIPv4Parts(ipParts) {
+  if (ipParts.length !== 4 || !ipParts.every((p) => Number.isInteger(p) && p >= 0 && p <= 255)) {
+    return false;
+  }
+  if (ipParts[0] === 0) return true; // 0.0.0.0/8
+  if (ipParts[0] === 10) return true; // 10.0.0.0/8
+  if (ipParts[0] === 100 && ipParts[1] >= 64 && ipParts[1] <= 127) return true; // 100.64.0.0/10 (CGNAT)
+  if (ipParts[0] === 127) return true; // 127.0.0.0/8
+  if (ipParts[0] === 169 && ipParts[1] === 254) return true; // 169.254.0.0/16
+  if (ipParts[0] === 172 && ipParts[1] >= 16 && ipParts[1] <= 31) return true; // 172.16.0.0/12
+  if (ipParts[0] === 192 && ipParts[1] === 0 && ipParts[2] === 0) return true; // 192.0.0.0/24
+  if (ipParts[0] === 192 && ipParts[1] === 168) return true; // 192.168.0.0/16
+  if (ipParts[0] === 198 && (ipParts[1] === 18 || ipParts[1] === 19)) return true; // 198.18.0.0/15
+  if (ipParts[0] >= 224) return true; // Multicast & Reserved (224.0.0.0/4+)
+  return false;
+}
+
+function isBlockedIPv6Host(rawHost) {
+  const host = rawHost.replace(/^\[|\]$/g, "").toLowerCase();
+  if (!host.includes(":")) return false;
+  const cleanHost = host.split("%")[0]; // Strip zone ID
+  if (cleanHost === "::" || cleanHost === "::1" || cleanHost === "0:0:0:0:0:0:0:1" || cleanHost === "0:0:0:0:0:0:0:0") {
+    return true;
+  }
+  // Unique Local (fc00::/7), Link-Local (fe80::/10), Multicast (ff00::/8)
+  if (/^(fc|fd|fe8|fe9|fea|feb|ff)/i.test(cleanHost)) {
+    return true;
+  }
+  // IPv4-mapped IPv6 (e.g., ::ffff:127.0.0.1 or ::ffff:7f00:1)
+  if (cleanHost.startsWith("::ffff:")) {
+    const mapped = cleanHost.slice(7);
+    if (mapped.includes(".")) {
+      const parts = mapped.split(".").map((s) => Number(s));
+      if (isBlockedIPv4Parts(parts)) return true;
+    } else {
+      const hexParts = mapped.split(":");
+      if (hexParts.length === 2) {
+        const hi = parseInt(hexParts[0], 16);
+        const lo = parseInt(hexParts[1], 16);
+        if (!isNaN(hi) && !isNaN(lo)) {
+          const ipv4 = [(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff];
+          if (isBlockedIPv4Parts(ipv4)) return true;
+        }
+      }
+    }
+    return true; // Block all IPv4-mapped IPv6 literals by default
+  }
+  return false;
+}
+
 function isBlockedTargetUrl(targetUrlStr) {
   try {
     const parsed = new URL(targetUrlStr);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return true;
     }
-    const host = parsed.hostname.toLowerCase();
+    const rawHost = parsed.hostname.toLowerCase();
+    const host = rawHost.replace(/^\[|\]$/g, "");
     if (
+      !host ||
       host === "localhost" ||
       host === "127.0.0.1" ||
       host === "0.0.0.0" ||
       host === "::1" ||
+      host === "::" ||
       host === "169.254.169.254" ||
+      host === "metadata.google.internal" ||
       host.endsWith(".local") ||
-      host.endsWith(".internal")
+      host.endsWith(".internal") ||
+      host.endsWith(".localhost")
     ) {
       return true;
     }
-    const ipParts = host.split(".").map(Number);
-    if (ipParts.length === 4 && ipParts.every((p) => !isNaN(p) && p >= 0 && p <= 255)) {
-      if (ipParts[0] === 10) return true; // 10.0.0.0/8
-      if (ipParts[0] === 127) return true; // 127.0.0.0/8
-      if (ipParts[0] === 169 && ipParts[1] === 254) return true; // 169.254.0.0/16
-      if (ipParts[0] === 172 && ipParts[1] >= 16 && ipParts[1] <= 31) return true; // 172.16.0.0/12
-      if (ipParts[0] === 192 && ipParts[1] === 168) return true; // 192.168.0.0/16
-      if (ipParts[0] === 0) return true;
+    if (isBlockedIPv6Host(rawHost)) {
+      return true;
+    }
+    // Block integer/hex/octal IPv4 obfuscation if not already normalized
+    if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) {
+      return true;
+    }
+    const dotParts = host.split(".");
+    if (dotParts.length === 4 && dotParts.every((p) => /^(0x[0-9a-f]+|0[0-7]*|\d+)$/i.test(p))) {
+      const parsedOctets = dotParts.map((p) => {
+        if (/^0x/i.test(p)) return parseInt(p, 16);
+        if (/^0[0-7]+$/.test(p)) return parseInt(p, 8);
+        return parseInt(p, 10);
+      });
+      if (isBlockedIPv4Parts(parsedOctets)) return true;
     }
     return false;
   } catch (_) {
@@ -158,11 +253,54 @@ async function parseRequestBody(request) {
 
 // ── WebCrypto Password & JWT Utilities ──────────────────────────────────────
 
-async function hashPassword(password, salt = "linkstream_salt", iterations = 50000) {
+function timingSafeEqualStr(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const enc = new TextEncoder();
+  const bufA = enc.encode(a);
+  const bufB = enc.encode(b);
+  if (bufA.length !== bufB.length) {
+    let diff = bufA.length ^ bufB.length;
+    const len = Math.max(bufA.length, bufB.length);
+    for (let i = 0; i < len; i++) {
+      diff |= (bufA[i % (bufA.length || 1)] || 0) ^ (bufB[i % (bufB.length || 1)] || 0);
+    }
+    return diff === 0 && false;
+  }
+  if (typeof crypto.subtle.timingSafeEqual === "function") {
+    return crypto.subtle.timingSafeEqual(bufA, bufB);
+  }
+  let diff = 0;
+  for (let i = 0; i < bufA.length; i++) {
+    diff |= bufA[i] ^ bufB[i];
+  }
+  return diff === 0;
+}
+
+function generateRandomSaltHex(byteLen = 16) {
+  const bytes = new Uint8Array(byteLen);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function generateSecureOtp() {
+  const arr = new Uint32Array(1);
+  // Rejection sampling to avoid modulo bias (4294000000 is divisible by 900000? 4771 * 900000 = 4293900000)
+  const limit = 4293900000;
+  let val = 0;
+  do {
+    crypto.getRandomValues(arr);
+    val = arr[0];
+  } while (val >= limit);
+  return String(100000 + (val % 900000));
+}
+
+async function derivePbkdf2Hex(passwordInput, saltStr, iterations = 50000) {
   const enc = new TextEncoder();
   const keyMaterial = await crypto.subtle.importKey(
     "raw",
-    enc.encode(password + salt),
+    enc.encode(passwordInput),
     { name: "PBKDF2" },
     false,
     ["deriveBits"]
@@ -170,7 +308,7 @@ async function hashPassword(password, salt = "linkstream_salt", iterations = 500
   const derivedBits = await crypto.subtle.deriveBits(
     {
       name: "PBKDF2",
-      salt: enc.encode(salt),
+      salt: enc.encode(saltStr),
       iterations: iterations,
       hash: "SHA-256",
     },
@@ -182,18 +320,31 @@ async function hashPassword(password, salt = "linkstream_salt", iterations = 500
     .join("");
 }
 
+async function hashPassword(password, salt = null, iterations = 50000) {
+  const actualSalt = salt || generateRandomSaltHex(16);
+  const hex = await derivePbkdf2Hex(password, actualSalt, iterations);
+  return `${actualSalt}:${hex}`;
+}
+
 async function verifyPassword(password, storedHash) {
-  if (!storedHash) return false;
-  // 1. Try modern 50,000 iterations
-  const modernHash = await hashPassword(password, "linkstream_salt", 50000);
-  if (modernHash === storedHash) return true;
-  // 2. Backward compatibility with legacy 10,000 iterations
-  const legacyHash = await hashPassword(password, "linkstream_salt", 10000);
-  if (legacyHash === storedHash) return true;
+  if (!storedHash || typeof storedHash !== "string") return false;
+  // Modern per-user salted format: "<salt>:<hexHash>"
+  if (storedHash.includes(":")) {
+    const [salt, expectedHex] = storedHash.split(":");
+    if (!salt || !expectedHex) return false;
+    const derived = await derivePbkdf2Hex(password, salt, 50000);
+    return timingSafeEqualStr(derived, expectedHex);
+  }
+  // Backward compatibility for legacy static "linkstream_salt" hashes (50,000 & 10,000 iterations)
+  const modernLegacy = await derivePbkdf2Hex(password + "linkstream_salt", "linkstream_salt", 50000);
+  if (timingSafeEqualStr(modernLegacy, storedHash)) return true;
+  const oldLegacy = await derivePbkdf2Hex(password + "linkstream_salt", "linkstream_salt", 10000);
+  if (timingSafeEqualStr(oldLegacy, storedHash)) return true;
   return false;
 }
 
-async function createJWT(payload, secret = DEFAULT_JWT_SECRET) {
+async function createJWT(payload, secret) {
+  if (!secret) throw configError("JWT_SECRET");
   const header = { alg: "HS256", typ: "JWT" };
   const encodeB64Url = (obj) =>
     btoa(JSON.stringify(obj))
@@ -230,7 +381,8 @@ async function createJWT(payload, secret = DEFAULT_JWT_SECRET) {
   return `${headerB64}.${payloadB64}.${sigB64}`;
 }
 
-async function verifyJWT(token, secret = DEFAULT_JWT_SECRET) {
+async function verifyJWT(token, secret) {
+  if (!secret) throw configError("JWT_SECRET");
   try {
     const parts = token.split(".");
     if (parts.length !== 3) return null;
@@ -281,22 +433,23 @@ async function getAuthUser(request, env) {
 
 async function isAdminAuthorized(request, env) {
   const authHeader = request.headers.get("Authorization") || "";
-  const adminKey = request.headers.get("X-Admin-Key") || "";
-  const masterPin = getMasterAdminPin(env);
-  
-  if (adminKey && adminKey === masterPin) return true;
+  if (!authHeader.startsWith("Bearer ")) return false;
 
-  if (authHeader.startsWith("Bearer ")) {
-    const token = authHeader.substring(7).trim();
-    if (token === masterPin) return true;
-    const jwtSecret = getJwtSecret(env);
-    const decoded = await verifyJWT(token, jwtSecret);
-    const authorizedEmails = env?.ADMIN_AUTHORIZED_EMAILS ? env.ADMIN_AUTHORIZED_EMAILS.split(",").map(e => e.trim()) : ADMIN_AUTHORIZED_EMAILS;
-    if (decoded && (decoded.isAdmin || authorizedEmails.includes(decoded.email))) {
-      return true;
-    }
-  }
-  return false;
+  const token = authHeader.substring(7).trim();
+  if (!token) return false;
+
+  const jwtSecret = getJwtSecret(env);
+  const decoded = await verifyJWT(token, jwtSecret);
+  if (!decoded) return false;
+
+  const authorizedEmails = (
+    env?.ADMIN_AUTHORIZED_EMAILS
+      ? env.ADMIN_AUTHORIZED_EMAILS.split(",")
+      : ADMIN_AUTHORIZED_EMAILS
+  ).map((e) => e.trim().toLowerCase());
+
+  const email = String(decoded.email || "").trim().toLowerCase();
+  return Boolean(decoded.isAdmin === true || (email && authorizedEmails.includes(email)));
 }
 
 // ── Email Sending (Gmail SMTP / Resend) ──────────────────────────────────────
@@ -545,8 +698,6 @@ const memoryDB = {
   links: new Map(),
   albums: new Map(),
   settings: new Map([
-    ["razorpay_key_id", "rzp_test_placeholder"],
-    ["razorpay_key_secret", "rzp_secret_placeholder"],
     ["r2_public_domain", "https://pub-your-r2.r2.dev"],
     ["maintenance_mode", "false"],
     ["announcement_banner", "Welcome to CNEVOZ Edge! Ultra fast high definition video playback."],
@@ -559,6 +710,10 @@ const memoryDB = {
   ]),
   coupons: new Map(),
   short_shares: new Map(),
+  wallets: new Map(),
+  walletTransactions: new Map(),
+  withdrawals: new Map(),
+  paymentOrders: new Map(),
 };
 
 // ── D1 Schema Initialization ───────────────────────────────────────────────
@@ -618,8 +773,56 @@ async function initD1Tables(db) {
     `CREATE TABLE IF NOT EXISTS wallets (
       user_id TEXT PRIMARY KEY,
       balance REAL DEFAULT 0.0,
+      total_earnings REAL DEFAULT 0.0,
+      total_withdrawn REAL DEFAULT 0.0,
       coins INTEGER DEFAULT 0,
       updated_at TEXT NOT NULL
+    );`,
+    `CREATE TABLE IF NOT EXISTS wallet_transactions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      amount REAL NOT NULL,
+      type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      status TEXT DEFAULT 'success',
+      payment_id TEXT DEFAULT '',
+      order_id TEXT DEFAULT '',
+      created_at TEXT NOT NULL
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON wallet_transactions(user_id, created_at);`,
+    `CREATE INDEX IF NOT EXISTS idx_wallet_tx_payment ON wallet_transactions(payment_id);`,
+    `CREATE TABLE IF NOT EXISTS withdrawals (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_name TEXT DEFAULT '',
+      user_email TEXT DEFAULT '',
+      amount REAL NOT NULL,
+      upi_id TEXT DEFAULT '',
+      bank_details TEXT DEFAULT '',
+      account_holder_name TEXT DEFAULT '',
+      bank_name TEXT DEFAULT '',
+      account_number TEXT DEFAULT '',
+      ifsc_code TEXT DEFAULT '',
+      status TEXT DEFAULT 'pending',
+      rejection_reason TEXT DEFAULT '',
+      transaction_hash TEXT DEFAULT '',
+      created_at TEXT NOT NULL,
+      processed_at TEXT DEFAULT NULL
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_withdrawals_user ON withdrawals(user_id, created_at);`,
+    `CREATE TABLE IF NOT EXISTS payment_orders (
+      order_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      amount_paise INTEGER NOT NULL,
+      amount_inr REAL NOT NULL,
+      currency TEXT DEFAULT 'INR',
+      purpose TEXT DEFAULT 'wallet_topup',
+      album_id TEXT DEFAULT '',
+      status TEXT DEFAULT 'created',
+      payment_id TEXT DEFAULT '',
+      created_at TEXT NOT NULL,
+      paid_at TEXT DEFAULT NULL
     );`,
     `CREATE TABLE IF NOT EXISTS coupons (
       code TEXT PRIMARY KEY,
@@ -687,6 +890,15 @@ async function initD1Tables(db) {
     } catch (e) {
       console.error("D1 table init error:", e);
     }
+  }
+  const migrations = [
+    "ALTER TABLE wallets ADD COLUMN total_earnings REAL DEFAULT 0.0;",
+    "ALTER TABLE wallets ADD COLUMN total_withdrawn REAL DEFAULT 0.0;",
+  ];
+  for (const m of migrations) {
+    try {
+      await db.prepare(m).run();
+    } catch (_) {}
   }
 }
 
@@ -2492,12 +2704,9 @@ function renderAdminHTML(origin) {
 
           <form id="settingsForm" onsubmit="handleSaveSettings(event)" class="space-y-4 text-xs">
             <div>
-              <label class="block text-slate-300 font-semibold mb-1">Razorpay Key ID</label>
+              <label class="block text-slate-300 font-semibold mb-1">Razorpay Key ID (Public)</label>
               <input type="text" id="setting_razorpay_key_id" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-white font-mono focus:border-indigo-500 focus:outline-none">
-            </div>
-            <div>
-              <label class="block text-slate-300 font-semibold mb-1">Razorpay Key Secret</label>
-              <input type="password" id="setting_razorpay_key_secret" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-white font-mono focus:border-indigo-500 focus:outline-none">
+              <p class="text-[11px] text-slate-500 mt-1">Server Razorpay Key Secret must be set via <code>wrangler secret put RAZORPAY_KEY_SECRET</code>.</p>
             </div>
             <div>
               <label class="block text-slate-300 font-semibold mb-1">Cloudflare R2 Public Domain (CDN)</label>
@@ -3158,7 +3367,6 @@ function renderAdminHTML(origin) {
     async function apiRequest(endpoint, method = "GET", body = null) {
       const headers = {
         "Content-Type": "application/json",
-        "X-Admin-Key": ADMIN_KEY,
         "Authorization": \`Bearer \${ADMIN_KEY}\`,
       };
       const opts = { method, headers };
@@ -3543,7 +3751,6 @@ function renderAdminHTML(origin) {
         if (res.success && res.settings) {
           const s = res.settings;
           if (s.razorpay_key_id) document.getElementById("setting_razorpay_key_id").value = s.razorpay_key_id;
-          if (s.razorpay_key_secret) document.getElementById("setting_razorpay_key_secret").value = s.razorpay_key_secret;
           if (s.r2_public_domain) document.getElementById("setting_r2_public_domain").value = s.r2_public_domain;
           if (s.announcement_banner) document.getElementById("setting_announcement_banner").value = s.announcement_banner;
           if (s.maintenance_mode) document.getElementById("setting_maintenance_mode").value = s.maintenance_mode;
@@ -3562,7 +3769,6 @@ function renderAdminHTML(origin) {
       e.preventDefault();
       const settings = {
         razorpay_key_id: document.getElementById("setting_razorpay_key_id").value.trim(),
-        razorpay_key_secret: document.getElementById("setting_razorpay_key_secret").value.trim(),
         r2_public_domain: document.getElementById("setting_r2_public_domain").value.trim(),
         announcement_banner: document.getElementById("setting_announcement_banner").value.trim(),
         maintenance_mode: document.getElementById("setting_maintenance_mode").value,
@@ -3905,6 +4111,19 @@ async function sendFcmHttpV1({ env, token, title, body, data, channelId, priorit
 
 export default {
   async fetch(request, env, ctx) {
+    try {
+      return await handleWorkerRequest(request, env, ctx);
+    } catch (err) {
+      if (err?.isConfigError) {
+        return errorResponse(err.message, 500);
+      }
+      console.error("Unhandled worker error:", err);
+      return errorResponse("Internal server error.", 500);
+    }
+  },
+};
+
+async function handleWorkerRequest(request, env, ctx) {
     const url = new URL(request.url);
     const method = request.method.toUpperCase();
 
@@ -4228,20 +4447,28 @@ export default {
 
     // POST /api/admin/auth
     if (url.pathname === "/api/admin/auth" && method === "POST") {
+      const clientIp = getClientIP(request);
+      if (!checkRateLimit(`admin_auth_${clientIp}`, 5, 60000)) {
+        return errorResponse("Too many admin login attempts. Please wait a minute.", 429);
+      }
       const body = await parseRequestBody(request);
       const pin = (body.pin || "").trim();
       const masterPin = getMasterAdminPin(env);
       const jwtSecret = getJwtSecret(env);
-      const authorizedEmails = env?.ADMIN_AUTHORIZED_EMAILS ? env.ADMIN_AUTHORIZED_EMAILS.split(",").map(e => e.trim()) : ADMIN_AUTHORIZED_EMAILS;
 
-      if (pin && pin === masterPin) {
+      if (pin && timingSafeEqualStr(pin, masterPin)) {
         const token = await createJWT({ isAdmin: true, email: "admin@cnevoz.app" }, jwtSecret);
-        return jsonResponse({ success: true, token, message: "Admin authenticated successfully." });
-      } else if (body.email && authorizedEmails.includes(body.email)) {
-        const token = await createJWT({ isAdmin: true, email: body.email }, jwtSecret);
         return jsonResponse({ success: true, token, message: "Admin authenticated successfully." });
       }
       return errorResponse("Invalid Admin PIN or credentials.", 401);
+    }
+
+    // Enforce signed admin JWT on all other /api/admin/* routes
+    if (url.pathname.startsWith("/api/admin/")) {
+      const isAuth = await isAdminAuthorized(request, env);
+      if (!isAuth) {
+        return errorResponse("Unauthorized: Valid admin JWT required.", 401);
+      }
     }
 
     // GET /api/admin/stats
@@ -4580,6 +4807,146 @@ export default {
       }
     }
 
+    // ── ADMIN WALLET & WITHDRAWAL MANAGEMENT APIS ───────────────────────────
+
+    // GET /api/admin/wallet/overview
+    if (url.pathname === "/api/admin/wallet/overview" && method === "GET") {
+      try {
+        let withdrawals = [];
+        let transactions = [];
+        let wallets = [];
+        if (env?.DB) {
+          const wRes = await env.DB.prepare("SELECT * FROM withdrawals ORDER BY created_at DESC LIMIT 200").all();
+          const tRes = await env.DB.prepare("SELECT * FROM wallet_transactions ORDER BY created_at DESC LIMIT 100").all();
+          const walRes = await env.DB.prepare("SELECT * FROM wallets ORDER BY updated_at DESC LIMIT 200").all();
+          withdrawals = wRes.results || [];
+          transactions = tRes.results || [];
+          wallets = walRes.results || [];
+        } else {
+          withdrawals = Array.from(memoryDB.withdrawals.values());
+          transactions = Array.from(memoryDB.walletTransactions.values());
+          wallets = Array.from(memoryDB.wallets.values());
+        }
+        return jsonResponse({ success: true, withdrawals, transactions, wallets });
+      } catch (e) {
+        return errorResponse("Fetch admin wallet overview failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/admin/wallet/approve-withdrawal
+    if (url.pathname === "/api/admin/wallet/approve-withdrawal" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { withdrawalId, status, transactionHash } = body;
+        if (!withdrawalId) return errorResponse("withdrawalId is required.");
+        const nextStatus = status === "completed" ? "completed" : "approved";
+        const nowIso = new Date().toISOString();
+
+        if (env?.DB) {
+          const row = await env.DB.prepare("SELECT * FROM withdrawals WHERE id = ?").bind(withdrawalId).first();
+          if (!row) return errorResponse("Withdrawal request not found.", 404);
+          await env.DB.prepare(
+            "UPDATE withdrawals SET status = ?, transaction_hash = COALESCE(?, transaction_hash), processed_at = ? WHERE id = ?"
+          ).bind(nextStatus, transactionHash || null, nowIso, withdrawalId).run();
+          await env.DB.prepare(
+            "UPDATE wallet_transactions SET status = 'success' WHERE id = ?"
+          ).bind(`tx_${withdrawalId}`).run();
+        } else {
+          const row = memoryDB.withdrawals.get(withdrawalId);
+          if (!row) return errorResponse("Withdrawal request not found.", 404);
+          row.status = nextStatus;
+          if (transactionHash) row.transaction_hash = transactionHash;
+          row.processed_at = nowIso;
+        }
+        return jsonResponse({ success: true, status: nextStatus });
+      } catch (e) {
+        return errorResponse("Approve withdrawal failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/admin/wallet/reject-withdrawal
+    if (url.pathname === "/api/admin/wallet/reject-withdrawal" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { withdrawalId, reason } = body;
+        if (!withdrawalId) return errorResponse("withdrawalId is required.");
+        const nowIso = new Date().toISOString();
+        const rejectReason = String(reason || "Rejected by admin").trim();
+
+        if (env?.DB) {
+          const row = await env.DB.prepare("SELECT * FROM withdrawals WHERE id = ?").bind(withdrawalId).first();
+          if (!row) return errorResponse("Withdrawal request not found.", 404);
+          if (row.status !== "pending") {
+            return errorResponse(`Withdrawal already ${row.status}.`, 400);
+          }
+
+          const upd = await env.DB.prepare(
+            "UPDATE withdrawals SET status = 'rejected', rejection_reason = ?, processed_at = ? WHERE id = ? AND status = 'pending'"
+          ).bind(rejectReason, nowIso, withdrawalId).run();
+
+          if ((upd.meta?.changes || 0) > 0) {
+            const refundAmt = Number(row.amount || 0);
+            await env.DB.prepare(
+              "INSERT INTO wallets (user_id, balance, total_earnings, total_withdrawn, coins, updated_at) VALUES (?, ?, 0.0, 0.0, 0, ?) ON CONFLICT(user_id) DO UPDATE SET balance = balance + ?, total_withdrawn = MAX(0.0, total_withdrawn - ?), updated_at = ?"
+            ).bind(row.user_id, refundAmt, nowIso, refundAmt, refundAmt, nowIso).run();
+
+            await env.DB.prepare(
+              "UPDATE wallet_transactions SET status = 'rejected' WHERE id = ?"
+            ).bind(`tx_${withdrawalId}`).run();
+
+            await env.DB.prepare(
+              "INSERT INTO wallet_transactions (id, user_id, amount, type, title, description, status, created_at) VALUES (?, ?, ?, 'refund', 'Withdrawal Refund', ?, 'success', ?)"
+            ).bind(`ref_${Date.now()}_${withdrawalId}`, row.user_id, refundAmt, `Refunded ₹${refundAmt.toFixed(2)}: ${rejectReason}`, nowIso).run();
+          }
+        }
+        return jsonResponse({ success: true, status: "rejected" });
+      } catch (e) {
+        return errorResponse("Reject withdrawal failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/admin/wallet/credit
+    if (url.pathname === "/api/admin/wallet/credit" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const targetInput = String(body.target || body.userId || "").trim();
+        const amount = Number(body.amount);
+        const reason = String(body.reason || "Credited by Admin").trim();
+        if (!targetInput || !Number.isFinite(amount) || amount <= 0) {
+          return errorResponse("Valid target and positive amount are required.", 400);
+        }
+        const nowIso = new Date().toISOString();
+        let targetUserId = targetInput;
+
+        if (env?.DB) {
+          if (targetInput.includes("@")) {
+            const u = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(targetInput.toLowerCase()).first();
+            if (!u) return errorResponse(`No user found with email ${targetInput}`, 404);
+            targetUserId = u.id;
+          }
+          await env.DB.prepare(
+            "INSERT INTO wallets (user_id, balance, total_earnings, total_withdrawn, coins, updated_at) VALUES (?, ?, 0.0, 0.0, 0, ?) ON CONFLICT(user_id) DO UPDATE SET balance = balance + ?, updated_at = ?"
+          ).bind(targetUserId, amount, nowIso, amount, nowIso).run();
+
+          const txId = `adm_${Date.now()}`;
+          await env.DB.prepare(
+            "INSERT INTO wallet_transactions (id, user_id, amount, type, title, description, status, created_at) VALUES (?, ?, ?, 'admin_credit', 'Admin Balance Credit', ?, 'success', ?)"
+          ).bind(txId, targetUserId, amount, reason, nowIso).run();
+
+          const w = await env.DB.prepare("SELECT balance FROM wallets WHERE user_id = ?").bind(targetUserId).first();
+          return jsonResponse({
+            success: true,
+            userId: targetUserId,
+            balance: w?.balance ?? amount,
+            message: `Successfully credited ₹${amount.toFixed(2)} to ${targetInput}`,
+          });
+        }
+        return jsonResponse({ success: true, userId: targetUserId, balance: amount });
+      } catch (e) {
+        return errorResponse("Admin wallet credit failed: " + e.message, 500);
+      }
+    }
+
     // ── R2 BUCKET STORAGE & STREAMING APIS ──────────────────────────────────
 
     // POST /api/upload
@@ -4591,6 +4958,10 @@ export default {
         }
 
         const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!authUser && !isAdmin) {
+          return errorResponse("Unauthorized: Valid JWT required for uploads.", 401);
+        }
 
         if (!env?.R2_BUCKET) {
           return errorResponse("R2_BUCKET is not bound to this Cloudflare Worker.", 500);
@@ -4600,7 +4971,34 @@ export default {
         const rawFolder = url.searchParams.get("folder") || "chat_media";
         const sanitizedFolder = rawFolder.replace(/[^a-zA-Z0-9_\/-]/g, "").replace(/^\/+|\/+$/g, "");
         const sanitizedFileName = rawFileName.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const contentType = request.headers.get("Content-Type") || "image/webp";
+
+        const rawContentType = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+        const ALLOWED_UPLOAD_MIMES = new Set([
+          "image/webp",
+          "image/png",
+          "image/jpeg",
+          "image/jpg",
+          "image/gif",
+          "video/mp4",
+          "video/webm",
+          "video/quicktime",
+          "video/x-matroska",
+          "audio/mp4",
+          "audio/mpeg",
+          "audio/aac",
+          "audio/ogg",
+          "audio/wav",
+          "audio/webm",
+        ]);
+        const blockedExts = [".html", ".htm", ".svg", ".js", ".mjs", ".xhtml", ".xml"];
+        const lowerFile = sanitizedFileName.toLowerCase();
+        if (blockedExts.some((ext) => lowerFile.endsWith(ext))) {
+          return errorResponse("Unsupported or unsafe file extension.", 415);
+        }
+        if (!ALLOWED_UPLOAD_MIMES.has(rawContentType)) {
+          return errorResponse("Unsupported Content-Type. Only safe image, video, and audio MIME types are allowed.", 415);
+        }
+
         const key = `${sanitizedFolder}/${Date.now()}_${sanitizedFileName}`;
 
         const bodyBytes = await request.arrayBuffer();
@@ -4615,9 +5013,9 @@ export default {
         }
 
         await env.R2_BUCKET.put(key, bodyBytes, {
-          httpMetadata: { contentType },
+          httpMetadata: { contentType: rawContentType },
           customMetadata: {
-            uploaderId: authUser ? authUser.uid : "guest",
+            uploaderId: authUser ? authUser.uid : "admin",
             uploadedAt: new Date().toISOString(),
             expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
           },
@@ -4648,7 +5046,7 @@ export default {
         const key = decodeURIComponent(rawKey);
 
         const lowerKey = key.toLowerCase();
-        const isImage = lowerKey.endsWith(".webp") || lowerKey.endsWith(".png") || lowerKey.endsWith(".jpg") || lowerKey.endsWith(".jpeg") || lowerKey.endsWith(".gif") || lowerKey.endsWith(".svg");
+        const isImage = lowerKey.endsWith(".webp") || lowerKey.endsWith(".png") || lowerKey.endsWith(".jpg") || lowerKey.endsWith(".jpeg") || lowerKey.endsWith(".gif");
 
         const rangeHeader = !isImage ? (request.headers.get("Range") || request.headers.get("range")) : null;
         let object;
@@ -4667,6 +5065,8 @@ export default {
         headers.set("etag", object.httpEtag);
         headers.set("Cache-Control", "public, max-age=31536000, immutable");
         headers.set("Accept-Ranges", "bytes");
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
 
         // Guarantee accurate content type for images and media
         if (!headers.get("Content-Type") || headers.get("Content-Type") === "application/octet-stream") {
@@ -4677,12 +5077,44 @@ export default {
           else if (lowerKey.endsWith(".mp4")) headers.set("Content-Type", "video/mp4");
         }
 
+        const servedType = (headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+        const SAFE_INLINE_MEDIA = new Set([
+          "image/webp",
+          "image/png",
+          "image/jpeg",
+          "image/jpg",
+          "image/gif",
+          "video/mp4",
+          "video/webm",
+          "video/quicktime",
+          "video/x-matroska",
+          "audio/mp4",
+          "audio/mpeg",
+          "audio/aac",
+          "audio/ogg",
+          "audio/wav",
+          "audio/webm",
+        ]);
+        if (!SAFE_INLINE_MEDIA.has(servedType)) {
+          headers.set("Content-Type", "application/octet-stream");
+          headers.set("Content-Disposition", "attachment");
+        }
+
         let status = 200;
-        if (rangeHeader && object.range) {
-          const isFull = object.range.offset === 0 && (!object.range.length || object.range.length === object.size);
-          if (!isFull) {
+        if (rangeHeader && object.range && typeof object.size === "number" && object.size > 0) {
+          const start = object.range.offset ?? 0;
+          const length = object.range.length ?? (object.size - start);
+          const isFull = start === 0 && length === object.size;
+          if (!isFull && length > 0) {
+            const end = start + length - 1;
             status = 206;
+            headers.set("Content-Range", `bytes ${start}-${end}/${object.size}`);
+            headers.set("Content-Length", String(length));
+          } else {
+            headers.set("Content-Length", String(object.size));
           }
+        } else if (typeof object.size === "number") {
+          headers.set("Content-Length", String(object.size));
         }
 
         if (method === "HEAD") {
@@ -4695,15 +5127,23 @@ export default {
       }
     }
 
-    // POST /api/admin/query (Direct SQL Runner)
+    // POST /api/admin/query (Read-Only SQL Runner - disabled unless ENABLE_SQL_CONSOLE === "true")
     if (url.pathname === "/api/admin/query" && method === "POST") {
       try {
+        if (env?.ENABLE_SQL_CONSOLE !== "true") {
+          return errorResponse("SQL console is disabled. Set ENABLE_SQL_CONSOLE=true to enable read-only queries.", 403);
+        }
+
         const isAuth = await isAdminAuthorized(request, env);
-        if (!isAuth) return errorResponse("Unauthorized admin key.", 401);
+        if (!isAuth) return errorResponse("Unauthorized admin JWT required.", 401);
 
         const body = await parseRequestBody(request);
-        const sql = (body.sql || "").trim();
+        const sql = (body.sql || "").trim().replace(/;+\s*$/, "");
         if (!sql) return errorResponse("SQL statement is required.");
+
+        if (!/^SELECT\s+/i.test(sql) || sql.includes(";")) {
+          return errorResponse("Only single read-only SELECT statements are permitted.", 403);
+        }
 
         if (!env?.DB) {
           return errorResponse("Cloudflare D1 is not bound to this worker.", 500);
@@ -4766,8 +5206,7 @@ export default {
           });
         }
 
-        const authorizedEmails = env?.ADMIN_AUTHORIZED_EMAILS ? env.ADMIN_AUTHORIZED_EMAILS.split(",").map(e => e.trim().toLowerCase()) : ADMIN_AUTHORIZED_EMAILS.map(e => e.toLowerCase());
-        const isAdmin = authorizedEmails.includes(cleanEmail);
+        const isAdmin = false;
 
         const jwtSecret = getJwtSecret(env);
         const token = await createJWT({ uid: userId, email: cleanEmail, name, isAdmin }, jwtSecret);
@@ -4819,12 +5258,15 @@ export default {
           user = memoryDB.users.get(cleanEmail);
         }
 
-        const authorizedEmails = env?.ADMIN_AUTHORIZED_EMAILS ? env.ADMIN_AUTHORIZED_EMAILS.split(",").map(e => e.trim().toLowerCase()) : ADMIN_AUTHORIZED_EMAILS.map(e => e.toLowerCase());
+        const authorizedEmails = (
+          env?.ADMIN_AUTHORIZED_EMAILS
+            ? env.ADMIN_AUTHORIZED_EMAILS.split(",")
+            : ADMIN_AUTHORIZED_EMAILS
+        ).map((e) => e.trim().toLowerCase());
         const isAuthorizedAdmin = authorizedEmails.includes(cleanEmail);
-        const masterPin = getMasterAdminPin(env);
+        const envMasterPin = env?.ADMIN_MASTER_PIN ? String(env.ADMIN_MASTER_PIN).trim() : "";
 
-        // Allow authorized admin email (such as jupiterbania472@gmail.com) to login with password OR with master PIN 9900
-        if (isAuthorizedAdmin && (password === masterPin || password === "9900")) {
+        if (isAuthorizedAdmin && envMasterPin && timingSafeEqualStr(password, envMasterPin)) {
           if (!user) {
             const userId = "admin_" + cleanEmail.replace(/[^a-zA-Z0-9]/g, "_");
             const passHash = await hashPassword(password);
@@ -4845,7 +5287,7 @@ export default {
                 updated_at: now,
               });
             }
-            user = { id: userId, email: cleanEmail, display_name: "Super Admin", photo_url: "", created_at: now };
+            user = { id: userId, email: cleanEmail, password_hash: passHash, display_name: "Super Admin", photo_url: "", created_at: now };
           }
         } else {
           if (!user) {
@@ -4854,11 +5296,23 @@ export default {
 
           const isPasswordValid = await verifyPassword(password, user.password_hash);
           if (!isPasswordValid) {
-            if (isAuthorizedAdmin && (password === masterPin || password === "9900")) {
-              // Valid admin master pin
-            } else {
-              return errorResponse("Invalid email or password.", 401);
-            }
+            return errorResponse("Invalid email or password.", 401);
+          }
+
+          // Transparently upgrade legacy static-salt password hashes to per-user random salt
+          if (user.password_hash && !String(user.password_hash).includes(":")) {
+            try {
+              const upgradedHash = await hashPassword(password);
+              const now = Date.now();
+              if (env?.DB) {
+                await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
+                  .bind(upgradedHash, now, user.id)
+                  .run();
+              } else {
+                user.password_hash = upgradedHash;
+                user.updated_at = now;
+              }
+            } catch (_) {}
           }
         }
 
@@ -4923,7 +5377,7 @@ export default {
           }
         }
 
-        const otpCode = Math.floor(100000 + Math.random() * 900000).toString(); // 6 digits
+        const otpCode = generateSecureOtp(); // Cryptographically random 6 digits
         const expiresAt = Date.now() + 10 * 60 * 1000; // 10 mins
 
         if (env?.DB) {
@@ -5093,14 +5547,10 @@ export default {
         const { userId, displayName, photoUrl } = body;
         if (!userId) return errorResponse("userId is required.");
 
-        if (String(userId).startsWith("guest_")) {
-          return jsonResponse({ success: true, message: "Guest profile updated." });
-        }
-
         const authUser = await getAuthUser(request, env);
         const isAdmin = await isAdminAuthorized(request, env);
-        if (!isAdmin && authUser && authUser.uid !== userId) {
-          return errorResponse("Unauthorized: You can only update your own profile.", 403);
+        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+          return errorResponse("Unauthorized", authUser ? 403 : 401);
         }
 
         const now = Date.now();
@@ -5244,14 +5694,44 @@ export default {
     // GET /api/app_settings
     if (url.pathname === "/api/app_settings" && method === "GET") {
       try {
-        let settingsMap = {};
+        let rawMap = {};
         if (env?.DB) {
           const res = await env.DB.prepare("SELECT * FROM app_settings").all();
           for (const row of res.results || []) {
-            settingsMap[row.key] = row.value;
+            rawMap[row.key] = row.value;
           }
         } else {
-          settingsMap = Object.fromEntries(memoryDB.settings);
+          rawMap = Object.fromEntries(memoryDB.settings);
+        }
+
+        // Strip sensitive credentials, private keys, and per-user backup entries
+        const settingsMap = {};
+        for (const [k, v] of Object.entries(rawMap)) {
+          const lk = k.toLowerCase();
+          if (
+            lk === "razorpay_key_secret" ||
+            lk === "firebase_service_account" ||
+            lk.startsWith("fcm_") ||
+            lk.startsWith("user_connections_") ||
+            lk.includes("secret") ||
+            lk.includes("password") ||
+            lk.includes("private_key") ||
+            lk.includes("smtp_") ||
+            lk.includes("resend_")
+          ) {
+            continue;
+          }
+          if (lk === "razorpay_config") {
+            try {
+              const cfg = JSON.parse(v);
+              if (cfg && typeof cfg === "object") {
+                const { keySecret, key_secret, ...safeCfg } = cfg;
+                settingsMap[k] = JSON.stringify(safeCfg);
+                continue;
+              }
+            } catch (_) {}
+          }
+          settingsMap[k] = v;
         }
         return jsonResponse({ success: true, settings: settingsMap });
       } catch (e) {
@@ -5294,8 +5774,8 @@ export default {
 
         const authUser = await getAuthUser(request, env);
         const isAdmin = await isAdminAuthorized(request, env);
-        if (authUser && !isAdmin && authUser.uid !== userId) {
-          return errorResponse("Unauthorized to register FCM token for this user.", 403);
+        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+          return errorResponse("Unauthorized", authUser ? 403 : 401);
         }
 
         const now = Date.now();
@@ -5321,8 +5801,8 @@ export default {
 
         const authUser = await getAuthUser(request, env);
         const isAdmin = await isAdminAuthorized(request, env);
-        if (authUser && !isAdmin && authUser.uid !== userId) {
-          return errorResponse("Unauthorized to remove FCM token for this user.", 403);
+        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+          return errorResponse("Unauthorized", authUser ? 403 : 401);
         }
 
         if (env?.DB) {
@@ -5390,8 +5870,8 @@ export default {
 
         const authUser = await getAuthUser(request, env);
         const isAdmin = await isAdminAuthorized(request, env);
-        if (authUser && !isAdmin && authUser.uid !== senderId) {
-          return errorResponse("Unauthorized: Cannot send message as another user.", 403);
+        if (!isAdmin && (!authUser || authUser.uid !== senderId)) {
+          return errorResponse("Unauthorized", authUser ? 403 : 401);
         }
 
         const now = Date.now();
@@ -5506,6 +5986,45 @@ export default {
           return errorResponse("chatId or userId is required.");
         }
 
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && !authUser) {
+          return errorResponse("Unauthorized", 401);
+        }
+
+        const parseParticipants = (cid) => {
+          let u1 = "", u2 = "";
+          const match = cid.match(/^((?:usr|guest)_[a-zA-Z0-9]+)_((?:usr|guest)_[a-zA-Z0-9]+)$/);
+          if (match) {
+            u1 = match[1];
+            u2 = match[2];
+          } else if (cid.includes("_")) {
+            const parts = cid.split("_");
+            if (parts.length === 2) {
+              u1 = parts[0];
+              u2 = parts[1];
+            } else if (parts.length === 4) {
+              u1 = `${parts[0]}_${parts[1]}`;
+              u2 = `${parts[2]}_${parts[3]}`;
+            }
+          }
+          return [u1, u2];
+        };
+
+        let p1 = "", p2 = "";
+        if (rawChatId) {
+          [p1, p2] = parseParticipants(rawChatId);
+        }
+
+        if (!isAdmin) {
+          if (userId && authUser.uid !== userId) {
+            return errorResponse("Forbidden: Cannot read another user's messages.", 403);
+          }
+          if (rawChatId && (!p1 || !p2 || (authUser.uid !== p1 && authUser.uid !== p2))) {
+            return errorResponse("Forbidden: You are not a participant of this chat.", 403);
+          }
+        }
+
         if (env?.DB) {
           const now = Date.now();
           // WhatsApp Auto-Delete: Trigger background purge of read, delivered, and expired messages
@@ -5515,28 +6034,15 @@ export default {
 
           let rows = [];
           if (rawChatId) {
-            let u1 = "", u2 = "";
-            const match = rawChatId.match(/^((?:usr|guest)_[a-zA-Z0-9]+)_((?:usr|guest)_[a-zA-Z0-9]+)$/);
-            if (match) {
-              u1 = match[1];
-              u2 = match[2];
-            } else if (rawChatId.includes("_")) {
-              const parts = rawChatId.split("_");
-              if (parts.length === 2) {
-                u1 = parts[0];
-                u2 = parts[1];
-              } else if (parts.length === 4) {
-                u1 = `${parts[0]}_${parts[1]}`;
-                u2 = `${parts[2]}_${parts[3]}`;
-              }
-            }
-
-            const canon = (u1 && u2 && u1 !== u2) ? (u1 < u2 ? `${u1}_${u2}` : `${u2}_${u1}`) : rawChatId;
+            const canon = (p1 && p2 && p1 !== p2) ? (p1 < p2 ? `${p1}_${p2}` : `${p2}_${p1}`) : rawChatId;
 
             const res = await env.DB.prepare(
               `SELECT * FROM direct_messages WHERE (chat_id = ? OR chat_id = ? OR (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)) AND (expires_at IS NULL OR expires_at > ?) ORDER BY timestamp ASC LIMIT ?`
-            ).bind(rawChatId, canon, u1 || "", u2 || "", u2 || "", u1 || "", now, limit).all();
+            ).bind(rawChatId, canon, p1 || "", p2 || "", p2 || "", p1 || "", now, limit).all();
             rows = res.results || [];
+            if (!isAdmin) {
+              rows = rows.filter((r) => r.sender_id === authUser.uid || r.recipient_id === authUser.uid);
+            }
           } else if (userId) {
             const res = await env.DB.prepare(
               `SELECT * FROM direct_messages WHERE (sender_id = ? OR recipient_id = ?) AND (expires_at IS NULL OR expires_at > ?) ORDER BY timestamp DESC LIMIT ?`
@@ -5593,8 +6099,8 @@ export default {
 
         const authUser = await getAuthUser(request, env);
         const isAdmin = await isAdminAuthorized(request, env);
-        if (authUser && !isAdmin && authUser.uid !== userId) {
-          return errorResponse("Unauthorized to fetch pending messages for this user.", 403);
+        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+          return errorResponse("Unauthorized", authUser ? 403 : 401);
         }
 
         if (env?.DB) {
@@ -5660,13 +6166,25 @@ export default {
     // POST /api/chat/mark-delivered (WhatsApp Auto-Delete: Wipe content on delivery acknowledgment)
     if (url.pathname === "/api/chat/mark-delivered" && method === "POST") {
       try {
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && !authUser) {
+          return errorResponse("Unauthorized", 401);
+        }
+
         const body = await parseRequestBody(request);
         const { messageIds } = body;
         if (Array.isArray(messageIds) && env?.DB) {
           for (const id of messageIds) {
-            await env.DB.prepare(
-              "UPDATE direct_messages SET is_delivered = 1, status = 'delivered', text = '', media_url = NULL, reply_to_text = NULL, extra_data = NULL WHERE id = ?"
-            ).bind(id).run();
+            if (isAdmin) {
+              await env.DB.prepare(
+                "UPDATE direct_messages SET is_delivered = 1, status = 'delivered', text = '', media_url = NULL, reply_to_text = NULL, extra_data = NULL WHERE id = ?"
+              ).bind(id).run();
+            } else {
+              await env.DB.prepare(
+                "UPDATE direct_messages SET is_delivered = 1, status = 'delivered', text = '', media_url = NULL, reply_to_text = NULL, extra_data = NULL WHERE id = ? AND recipient_id = ?"
+              ).bind(id, authUser.uid).run();
+            }
           }
         }
         return jsonResponse({ success: true });
@@ -5678,18 +6196,41 @@ export default {
     // POST /api/chat/mark-read (WhatsApp Auto-Delete: Wipe content & mark read)
     if (url.pathname === "/api/chat/mark-read" && method === "POST") {
       try {
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && !authUser) {
+          return errorResponse("Unauthorized", 401);
+        }
+
         const body = await parseRequestBody(request);
         const { messageIds, chatId, readBy } = body;
+        if (!isAdmin && readBy && readBy !== authUser.uid) {
+          return errorResponse("Forbidden: Cannot mark messages read as another user.", 403);
+        }
+
         if (Array.isArray(messageIds) && messageIds.length > 0 && env?.DB) {
           for (const id of messageIds) {
-            await env.DB.prepare(
-              "UPDATE direct_messages SET is_delivered = 1, status = 'read', text = '', media_url = NULL, reply_to_text = NULL, extra_data = NULL WHERE id = ?"
-            ).bind(id).run();
+            if (isAdmin) {
+              await env.DB.prepare(
+                "UPDATE direct_messages SET is_delivered = 1, status = 'read', text = '', media_url = NULL, reply_to_text = NULL, extra_data = NULL WHERE id = ?"
+              ).bind(id).run();
+            } else {
+              await env.DB.prepare(
+                "UPDATE direct_messages SET is_delivered = 1, status = 'read', text = '', media_url = NULL, reply_to_text = NULL, extra_data = NULL WHERE id = ? AND recipient_id = ?"
+              ).bind(id, authUser.uid).run();
+            }
           }
-        } else if (chatId && readBy && env?.DB) {
-          await env.DB.prepare(
-            "UPDATE direct_messages SET is_delivered = 1, status = 'read', text = '', media_url = NULL, reply_to_text = NULL, extra_data = NULL WHERE (chat_id = ? OR connection_id = ?) AND sender_id != ?"
-          ).bind(chatId, chatId, readBy).run();
+        } else if (chatId && env?.DB) {
+          if (isAdmin) {
+            const actor = readBy || "";
+            await env.DB.prepare(
+              "UPDATE direct_messages SET is_delivered = 1, status = 'read', text = '', media_url = NULL, reply_to_text = NULL, extra_data = NULL WHERE chat_id = ? AND sender_id != ?"
+            ).bind(chatId, actor).run();
+          } else {
+            await env.DB.prepare(
+              "UPDATE direct_messages SET is_delivered = 1, status = 'read', text = '', media_url = NULL, reply_to_text = NULL, extra_data = NULL WHERE chat_id = ? AND recipient_id = ?"
+            ).bind(chatId, authUser.uid).run();
+          }
         }
         return jsonResponse({ success: true });
       } catch (e) {
@@ -5755,16 +6296,25 @@ export default {
     // POST /api/chat/mark-view-once (Persist View Once consumed state to D1 — prevents re-open after app restart)
     if (url.pathname === "/api/chat/mark-view-once" && method === "POST") {
       try {
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && !authUser) {
+          return errorResponse("Unauthorized", 401);
+        }
+
         const body = await parseRequestBody(request);
         const { messageId, chatId } = body;
         if (!messageId) return errorResponse("messageId is required.");
 
         if (env?.DB) {
           const row = await env.DB.prepare(
-            "SELECT extra_data FROM direct_messages WHERE id = ?"
+            "SELECT sender_id, recipient_id, extra_data FROM direct_messages WHERE id = ?"
           ).bind(messageId).first();
 
           if (row) {
+            if (!isAdmin && row.recipient_id !== authUser.uid && row.sender_id !== authUser.uid) {
+              return errorResponse("Forbidden: You are not a participant of this message.", 403);
+            }
             let extra = {};
             try { extra = JSON.parse(row.extra_data || '{}'); } catch (_) {}
             // Idempotent — safe to call multiple times
@@ -5795,6 +6345,9 @@ export default {
 
         const authUser = await getAuthUser(request, env);
         const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && !authUser) {
+          return errorResponse("Unauthorized", 401);
+        }
 
         if (env?.DB) {
           const row = await env.DB.prepare(
@@ -5805,9 +6358,9 @@ export default {
             return jsonResponse({ success: true, message: "Message not found or already deleted." });
           }
 
-          // Security: Only sender (or admin) can delete for everyone
-          if (senderId && row.sender_id !== senderId && (!authUser || authUser.uid !== row.sender_id) && !isAdmin) {
-            return errorResponse("Unauthorized: Only the sender can delete this message for everyone.", 403);
+          // Security: Only authenticated sender (or admin) can delete for everyone
+          if (!isAdmin && (!authUser || authUser.uid !== row.sender_id)) {
+            return errorResponse("Forbidden: Only the sender can delete this message for everyone.", 403);
           }
 
           // WhatsApp 48-Hour time limit enforcement
@@ -5848,9 +6401,18 @@ export default {
     // POST /api/chat/send-call-notification (FCM Call notification to wake up device)
     if (url.pathname === "/api/chat/send-call-notification" && method === "POST") {
       try {
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && !authUser) {
+          return errorResponse("Unauthorized", 401);
+        }
+
         const body = await parseRequestBody(request);
         const { targetUserId, callerId, callerName, callerPhoto, callId, isVideo } = body;
         if (!targetUserId || !callId) return errorResponse("targetUserId and callId required.");
+        if (!isAdmin && callerId && callerId !== authUser.uid) {
+          return errorResponse("Forbidden: callerId does not match authenticated user.", 403);
+        }
 
         if (env?.DB) {
           const fcmRow = await env.DB.prepare(
@@ -5889,9 +6451,18 @@ export default {
     // POST /api/chat/send-missed-call-notification (FCM Missed call notification)
     if (url.pathname === "/api/chat/send-missed-call-notification" && method === "POST") {
       try {
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && !authUser) {
+          return errorResponse("Unauthorized", 401);
+        }
+
         const body = await parseRequestBody(request);
         const { targetUserId, callerId, callerName, callerPhoto, isVideo, callId, connectionId } = body;
         if (!targetUserId) return errorResponse("targetUserId required.");
+        if (!isAdmin && callerId && callerId !== authUser.uid) {
+          return errorResponse("Forbidden: callerId does not match authenticated user.", 403);
+        }
 
         if (env?.DB) {
           const fcmRow = await env.DB.prepare(
@@ -5931,6 +6502,12 @@ export default {
     // POST /api/chat/send-call-end-notification (FCM data-only to cancel ringing incoming call on receiver)
     if (url.pathname === "/api/chat/send-call-end-notification" && method === "POST") {
       try {
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && !authUser) {
+          return errorResponse("Unauthorized", 401);
+        }
+
         const body = await parseRequestBody(request);
         const { targetUserId, callId } = body;
         if (!targetUserId) return errorResponse("targetUserId required.");
@@ -6039,8 +6616,8 @@ export default {
 
         const authUser = await getAuthUser(request, env);
         const isAdmin = await isAdminAuthorized(request, env);
-        if (authUser && !isAdmin && authUser.uid !== userId) {
-          return errorResponse("Unauthorized: You can only save your own connections.", 403);
+        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+          return errorResponse("Unauthorized", authUser ? 403 : 401);
         }
 
         if (env?.DB) {
@@ -6065,8 +6642,8 @@ export default {
 
         const authUser = await getAuthUser(request, env);
         const isAdmin = await isAdminAuthorized(request, env);
-        if (authUser && !isAdmin && authUser.uid !== userId) {
-          return errorResponse("Unauthorized: You can only view your own connections.", 403);
+        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+          return errorResponse("Unauthorized", authUser ? 403 : 401);
         }
 
         if (env?.DB) {
@@ -6156,6 +6733,268 @@ export default {
       }
     }
 
+    // ── WALLET & RAZORPAY SERVER-SIDE PAYMENT APIS ─────────────────────────
+
+    // Helper: HMAC-SHA256 hex digest
+    async function hmacSha256Hex(secretStr, messageStr) {
+      const enc = new TextEncoder();
+      const key = await crypto.subtle.importKey(
+        "raw",
+        enc.encode(secretStr),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"]
+      );
+      const sig = await crypto.subtle.sign("HMAC", key, enc.encode(messageStr));
+      return Array.from(new Uint8Array(sig))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+
+    // Helper: Idempotently settle a verified Razorpay order/payment
+    async function settleVerifiedRazorpayPayment({
+      db,
+      orderId,
+      paymentId,
+      amountInr,
+      userId,
+      purpose = "wallet_topup",
+      albumId = "",
+      albumTitle = "",
+      creatorId = "",
+      buyerName = "",
+    }) {
+      const nowIso = new Date().toISOString();
+      if (!db) {
+        return { alreadyProcessed: false, balance: amountInr };
+      }
+
+      const existingTx = await db
+        .prepare("SELECT id FROM wallet_transactions WHERE payment_id = ? LIMIT 1")
+        .bind(paymentId)
+        .first();
+      if (existingTx) {
+        const w = await db.prepare("SELECT balance FROM wallets WHERE user_id = ?").bind(userId).first();
+        return { alreadyProcessed: true, balance: w?.balance ?? 0.0 };
+      }
+
+      if (orderId) {
+        await db
+          .prepare("UPDATE payment_orders SET status = 'paid', payment_id = ?, paid_at = ? WHERE order_id = ?")
+          .bind(paymentId, nowIso, orderId)
+          .run();
+      }
+
+      if (purpose === "album_purchase") {
+        const txId = `rzp_${paymentId}`;
+        await db
+          .prepare(
+            "INSERT INTO wallet_transactions (id, user_id, amount, type, title, description, status, payment_id, order_id, created_at) VALUES (?, ?, ?, 'purchase_razorpay', ?, ?, 'success', ?, ?, ?)"
+          )
+          .bind(
+            txId,
+            userId,
+            amountInr,
+            albumTitle ? `Purchased Album '${albumTitle}' (Razorpay)` : "Album Purchase (Razorpay)",
+            `Paid ₹${amountInr.toFixed(2)} via Razorpay`,
+            paymentId,
+            orderId || "",
+            nowIso
+          )
+          .run();
+
+        if (creatorId && creatorId !== userId) {
+          const creatorShare = Number((amountInr * 0.85).toFixed(2));
+          await db
+            .prepare(
+              "INSERT INTO wallets (user_id, balance, total_earnings, total_withdrawn, coins, updated_at) VALUES (?, ?, ?, 0.0, 0, ?) ON CONFLICT(user_id) DO UPDATE SET balance = balance + ?, total_earnings = total_earnings + ?, updated_at = ?"
+            )
+            .bind(creatorId, creatorShare, creatorShare, nowIso, creatorShare, creatorShare, nowIso)
+            .run();
+          await db
+            .prepare(
+              "INSERT INTO wallet_transactions (id, user_id, amount, type, title, description, status, payment_id, order_id, created_at) VALUES (?, ?, ?, 'sale_earning', ?, ?, 'success', ?, ?, ?)"
+            )
+            .bind(
+              `sale_${paymentId}`,
+              creatorId,
+              creatorShare,
+              albumTitle ? `Album Sale Earning: '${albumTitle}'` : "Album Sale Earning",
+              `${buyerName || "A user"} purchased your album for ₹${amountInr.toFixed(2)}`,
+              `creator_${paymentId}`,
+              orderId || "",
+              nowIso
+            )
+            .run();
+        }
+        const w = await db.prepare("SELECT balance FROM wallets WHERE user_id = ?").bind(userId).first();
+        return { alreadyProcessed: false, balance: w?.balance ?? 0.0 };
+      }
+
+      // Default: wallet_topup
+      await db
+        .prepare(
+          "INSERT INTO wallets (user_id, balance, total_earnings, total_withdrawn, coins, updated_at) VALUES (?, ?, 0.0, 0.0, 0, ?) ON CONFLICT(user_id) DO UPDATE SET balance = balance + ?, updated_at = ?"
+        )
+        .bind(userId, amountInr, nowIso, amountInr, nowIso)
+        .run();
+
+      const txId = `rzp_${paymentId}`;
+      await db
+        .prepare(
+          "INSERT INTO wallet_transactions (id, user_id, amount, type, title, description, status, payment_id, order_id, created_at) VALUES (?, ?, ?, 'topup', 'Wallet Top Up (Razorpay)', ?, 'success', ?, ?, ?)"
+        )
+        .bind(txId, userId, amountInr, `Added ₹${amountInr.toFixed(2)} to wallet via Razorpay`, paymentId, orderId || "", nowIso)
+        .run();
+
+      const w = await db.prepare("SELECT balance FROM wallets WHERE user_id = ?").bind(userId).first();
+      return { alreadyProcessed: false, balance: w?.balance ?? amountInr };
+    }
+
+    // POST /api/payment/create-order
+    if (url.pathname === "/api/payment/create-order" && method === "POST") {
+      try {
+        const authUser = await getAuthUser(request, env);
+        if (!authUser) return errorResponse("Unauthorized", 401);
+
+        const keyId = env?.RAZORPAY_KEY_ID ? String(env.RAZORPAY_KEY_ID).trim() : "";
+        const keySecret = env?.RAZORPAY_KEY_SECRET ? String(env.RAZORPAY_KEY_SECRET).trim() : "";
+        if (!keyId || !keySecret) {
+          return errorResponse("Server misconfigured: RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET is not set.", 500);
+        }
+
+        const body = await parseRequestBody(request);
+        const amount = Number(body.amount);
+        const purpose = String(body.purpose || "wallet_topup").trim();
+        const albumId = String(body.albumId || "").trim();
+        if (!Number.isFinite(amount) || amount <= 0) {
+          return errorResponse("Valid positive amount is required.", 400);
+        }
+
+        const amountPaise = Math.round(amount * 100);
+        if (amountPaise < 100) {
+          return errorResponse("Minimum payment amount is ₹1.00.", 400);
+        }
+        const amountInr = Number((amountPaise / 100).toFixed(2));
+        const receipt = `rcpt_${authUser.uid.slice(0, 12)}_${Date.now()}`;
+
+        const rzpRes = await fetch("https://api.razorpay.com/v1/orders", {
+          method: "POST",
+          headers: {
+            "Authorization": "Basic " + btoa(`${keyId}:${keySecret}`),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            amount: amountPaise,
+            currency: "INR",
+            receipt,
+            notes: {
+              userId: authUser.uid,
+              purpose,
+              albumId,
+            },
+          }),
+        });
+
+        const rzpData = await rzpRes.json();
+        if (!rzpRes.ok || !rzpData?.id) {
+          return errorResponse("Razorpay order creation failed: " + (rzpData?.error?.description || rzpRes.statusText), 502);
+        }
+
+        const nowIso = new Date().toISOString();
+        if (env?.DB) {
+          await env.DB.prepare(
+            "INSERT INTO payment_orders (order_id, user_id, amount_paise, amount_inr, currency, purpose, album_id, status, created_at) VALUES (?, ?, ?, ?, 'INR', ?, ?, 'created', ?)"
+          ).bind(rzpData.id, authUser.uid, amountPaise, amountInr, purpose, albumId, nowIso).run();
+        } else {
+          memoryDB.paymentOrders.set(rzpData.id, {
+            order_id: rzpData.id,
+            user_id: authUser.uid,
+            amount_paise: amountPaise,
+            amount_inr: amountInr,
+            currency: "INR",
+            purpose,
+            album_id: albumId,
+            status: "created",
+            created_at: nowIso,
+          });
+        }
+
+        return jsonResponse({
+          success: true,
+          orderId: rzpData.id,
+          amount: amountPaise,
+          amountInr,
+          currency: "INR",
+          keyId,
+        });
+      } catch (e) {
+        return errorResponse("Create order failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/payment/verify
+    if (url.pathname === "/api/payment/verify" && method === "POST") {
+      try {
+        const authUser = await getAuthUser(request, env);
+        if (!authUser) return errorResponse("Unauthorized", 401);
+
+        const keySecret = env?.RAZORPAY_KEY_SECRET ? String(env.RAZORPAY_KEY_SECRET).trim() : "";
+        if (!keySecret) {
+          return errorResponse("Server misconfigured: RAZORPAY_KEY_SECRET is not set.", 500);
+        }
+
+        const body = await parseRequestBody(request);
+        const { orderId, paymentId, signature, purpose, albumId, albumTitle, creatorId, buyerName } = body;
+        if (!orderId || !paymentId || !signature) {
+          return errorResponse("orderId, paymentId, and signature are required.", 400);
+        }
+
+        const expectedHex = await hmacSha256Hex(keySecret, `${orderId}|${paymentId}`);
+        if (!timingSafeEqualStr(expectedHex, String(signature).trim().toLowerCase())) {
+          return errorResponse("Invalid Razorpay payment signature.", 403);
+        }
+
+        let order = null;
+        if (env?.DB) {
+          order = await env.DB.prepare("SELECT * FROM payment_orders WHERE order_id = ?").bind(orderId).first();
+        } else {
+          order = memoryDB.paymentOrders.get(orderId);
+        }
+
+        if (!order) {
+          return errorResponse("Payment order not found.", 404);
+        }
+        if (order.user_id !== authUser.uid) {
+          return errorResponse("Forbidden: Order does not belong to current user.", 403);
+        }
+
+        const resolvedPurpose = String(purpose || order.purpose || "wallet_topup");
+        const resolvedAlbumId = String(albumId || order.album_id || "");
+        const result = await settleVerifiedRazorpayPayment({
+          db: env?.DB,
+          orderId,
+          paymentId,
+          amountInr: Number(order.amount_inr),
+          userId: authUser.uid,
+          purpose: resolvedPurpose,
+          albumId: resolvedAlbumId,
+          albumTitle: String(albumTitle || ""),
+          creatorId: String(creatorId || ""),
+          buyerName: String(buyerName || authUser.name || "User"),
+        });
+
+        return jsonResponse({
+          success: true,
+          verified: true,
+          alreadyProcessed: result.alreadyProcessed,
+          balance: result.balance,
+        });
+      } catch (e) {
+        return errorResponse("Payment verification failed: " + e.message, 500);
+      }
+    }
+
     // POST /api/payment/razorpay-webhook (Secure Webhook with HMAC-SHA256 Signature Verification)
     if (url.pathname === "/api/payment/razorpay-webhook" && method === "POST") {
       try {
@@ -6167,35 +7006,258 @@ export default {
         }
 
         const rawBody = await request.text();
-        const enc = new TextEncoder();
-        const key = await crypto.subtle.importKey(
-          "raw",
-          enc.encode(webhookSecret),
-          { name: "HMAC", hash: "SHA-256" },
-          false,
-          ["sign"]
-        );
-        const expectedSig = await crypto.subtle.sign("HMAC", key, enc.encode(rawBody));
-        const expectedHex = Array.from(new Uint8Array(expectedSig))
-          .map((b) => b.toString(16).padStart(2, "0"))
-          .join("");
+        const expectedHex = await hmacSha256Hex(webhookSecret, rawBody);
 
-        if (expectedHex !== signature) {
+        if (!timingSafeEqualStr(expectedHex, String(signature).trim().toLowerCase())) {
           return errorResponse("Invalid webhook signature.", 403);
         }
 
         const payload = JSON.parse(rawBody);
         const event = payload.event;
-        // Process webhook event (e.g., payment.captured)
+
+        if (event === "payment.captured") {
+          const entity = payload?.payload?.payment?.entity;
+          const paymentId = entity?.id;
+          const orderId = entity?.order_id;
+          const amountInr = Number(((entity?.amount || 0) / 100).toFixed(2));
+          if (paymentId && env?.DB) {
+            let order = null;
+            if (orderId) {
+              order = await env.DB.prepare("SELECT * FROM payment_orders WHERE order_id = ?").bind(orderId).first();
+            }
+            const userId = order?.user_id || entity?.notes?.userId || "";
+            const purpose = order?.purpose || entity?.notes?.purpose || "wallet_topup";
+            const albumId = order?.album_id || entity?.notes?.albumId || "";
+            if (userId && amountInr > 0) {
+              await settleVerifiedRazorpayPayment({
+                db: env.DB,
+                orderId: orderId || "",
+                paymentId,
+                amountInr: order ? Number(order.amount_inr) : amountInr,
+                userId,
+                purpose,
+                albumId,
+              });
+            }
+          }
+        }
+
         return jsonResponse({ success: true, event });
       } catch (e) {
         return errorResponse("Webhook processing failed: " + e.message, 500);
       }
     }
 
+    // GET /api/wallet (Wallet summary + transactions + user withdrawals)
+    if (url.pathname === "/api/wallet" && method === "GET") {
+      try {
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        const reqUserId = url.searchParams.get("userId") || "";
+        const targetUserId = isAdmin && reqUserId ? reqUserId : authUser?.uid;
+        if (!isAdmin && (!authUser || (reqUserId && reqUserId !== authUser.uid))) {
+          return errorResponse("Unauthorized", authUser ? 403 : 401);
+        }
+
+        if (env?.DB) {
+          const w = await env.DB.prepare("SELECT * FROM wallets WHERE user_id = ?").bind(targetUserId).first();
+          const txRes = await env.DB.prepare(
+            "SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 50"
+          ).bind(targetUserId).all();
+          const withRes = await env.DB.prepare(
+            "SELECT * FROM withdrawals WHERE user_id = ? ORDER BY created_at DESC LIMIT 50"
+          ).bind(targetUserId).all();
+
+          return jsonResponse({
+            success: true,
+            wallet: w || {
+              user_id: targetUserId,
+              balance: 0.0,
+              total_earnings: 0.0,
+              total_withdrawn: 0.0,
+              updated_at: new Date().toISOString(),
+            },
+            transactions: txRes.results || [],
+            withdrawals: withRes.results || [],
+          });
+        }
+        return jsonResponse({
+          success: true,
+          wallet: { user_id: targetUserId, balance: 0.0, total_earnings: 0.0, total_withdrawn: 0.0, updated_at: new Date().toISOString() },
+          transactions: [],
+          withdrawals: [],
+        });
+      } catch (e) {
+        return errorResponse("Fetch wallet failed: " + e.message, 500);
+      }
+    }
+
+    // GET /api/wallet/transactions
+    if (url.pathname === "/api/wallet/transactions" && method === "GET") {
+      try {
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        const reqUserId = url.searchParams.get("userId") || "";
+        const targetUserId = isAdmin && reqUserId ? reqUserId : authUser?.uid;
+        if (!isAdmin && (!authUser || (reqUserId && reqUserId !== authUser.uid))) {
+          return errorResponse("Unauthorized", authUser ? 403 : 401);
+        }
+
+        if (env?.DB) {
+          const txRes = await env.DB.prepare(
+            "SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 100"
+          ).bind(targetUserId).all();
+          return jsonResponse({ success: true, transactions: txRes.results || [] });
+        }
+        return jsonResponse({ success: true, transactions: [] });
+      } catch (e) {
+        return errorResponse("Fetch wallet transactions failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/wallet/withdraw
+    if (url.pathname === "/api/wallet/withdraw" && method === "POST") {
+      try {
+        const authUser = await getAuthUser(request, env);
+        if (!authUser) return errorResponse("Unauthorized", 401);
+
+        const body = await parseRequestBody(request);
+        const amount = Number(body.amount);
+        const upiId = String(body.upiId || "").trim();
+        const bankDetails = String(body.bankDetails || "").trim();
+        const accountNumber = String(body.accountNumber || "").trim();
+        const ifscCode = String(body.ifscCode || "").trim();
+        const accountHolderName = String(body.accountHolderName || "").trim();
+        const bankName = String(body.bankName || "").trim();
+        const userName = String(body.userName || authUser.name || "User").trim();
+        const userEmail = String(body.userEmail || authUser.email || "").trim();
+
+        if (!Number.isFinite(amount) || amount <= 0) {
+          return errorResponse("Valid positive withdrawal amount is required.", 400);
+        }
+        if (!upiId && !accountNumber && !bankDetails) {
+          return errorResponse("UPI ID or bank details are required.", 400);
+        }
+
+        const nowIso = new Date().toISOString();
+        const reqId = `with_${Date.now()}_${generateRandomSaltHex(4)}`;
+
+        if (env?.DB) {
+          const debit = await env.DB.prepare(
+            "UPDATE wallets SET balance = balance - ?, total_withdrawn = total_withdrawn + ?, updated_at = ? WHERE user_id = ? AND balance >= ?"
+          ).bind(amount, amount, nowIso, authUser.uid, amount).run();
+
+          if ((debit.meta?.changes || 0) === 0) {
+            return errorResponse("Insufficient wallet balance for withdrawal.", 400);
+          }
+
+          await env.DB.prepare(
+            "INSERT INTO withdrawals (id, user_id, user_name, user_email, amount, upi_id, bank_details, account_holder_name, bank_name, account_number, ifsc_code, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)"
+          ).bind(
+            reqId,
+            authUser.uid,
+            userName,
+            userEmail,
+            amount,
+            upiId,
+            bankDetails,
+            accountHolderName,
+            bankName,
+            accountNumber,
+            ifscCode,
+            nowIso
+          ).run();
+
+          await env.DB.prepare(
+            "INSERT INTO wallet_transactions (id, user_id, amount, type, title, description, status, created_at) VALUES (?, ?, ?, 'withdrawal', 'Withdrawal Requested', ?, 'pending', ?)"
+          ).bind(`tx_${reqId}`, authUser.uid, -amount, `Withdrawal request of ₹${amount.toFixed(2)} to ${upiId || bankName || "Bank"}`, nowIso).run();
+
+          const w = await env.DB.prepare("SELECT * FROM wallets WHERE user_id = ?").bind(authUser.uid).first();
+          return jsonResponse({ success: true, withdrawalId: reqId, wallet: w });
+        }
+        return errorResponse("Database unavailable.", 503);
+      } catch (e) {
+        return errorResponse("Withdrawal request failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/wallet/purchase-album
+    if (url.pathname === "/api/wallet/purchase-album" && method === "POST") {
+      try {
+        const authUser = await getAuthUser(request, env);
+        if (!authUser) return errorResponse("Unauthorized", 401);
+
+        const body = await parseRequestBody(request);
+        const albumId = String(body.albumId || "").trim();
+        const albumTitle = String(body.albumTitle || "Album").trim();
+        const creatorId = String(body.creatorId || "").trim();
+        const buyerName = String(body.buyerName || authUser.name || "User").trim();
+        const amount = Number(body.amount);
+
+        if (!albumId || !Number.isFinite(amount) || amount < 0) {
+          return errorResponse("Valid albumId and amount are required.", 400);
+        }
+
+        const nowIso = new Date().toISOString();
+        if (env?.DB) {
+          if (amount > 0) {
+            const debit = await env.DB.prepare(
+              "UPDATE wallets SET balance = balance - ?, updated_at = ? WHERE user_id = ? AND balance >= ?"
+            ).bind(amount, nowIso, authUser.uid, amount).run();
+            if ((debit.meta?.changes || 0) === 0) {
+              return errorResponse("Insufficient wallet balance.", 400);
+            }
+
+            await env.DB.prepare(
+              "INSERT INTO wallet_transactions (id, user_id, amount, type, title, description, status, created_at) VALUES (?, ?, ?, 'purchase', ?, ?, 'success', ?)"
+            ).bind(
+              `pur_${Date.now()}_${generateRandomSaltHex(3)}`,
+              authUser.uid,
+              -amount,
+              `Purchased Album '${albumTitle}'`,
+              `Paid ₹${amount.toFixed(2)} using wallet balance`,
+              nowIso
+            ).run();
+
+            if (creatorId && creatorId !== authUser.uid) {
+              const creatorEarnings = Number((amount * 0.85).toFixed(2));
+              await env.DB.prepare(
+                "INSERT INTO wallets (user_id, balance, total_earnings, total_withdrawn, coins, updated_at) VALUES (?, ?, ?, 0.0, 0, ?) ON CONFLICT(user_id) DO UPDATE SET balance = balance + ?, total_earnings = total_earnings + ?, updated_at = ?"
+              ).bind(creatorId, creatorEarnings, creatorEarnings, nowIso, creatorEarnings, creatorEarnings, nowIso).run();
+
+              await env.DB.prepare(
+                "INSERT INTO wallet_transactions (id, user_id, amount, type, title, description, status, created_at) VALUES (?, ?, ?, 'sale_earning', ?, ?, 'success', ?)"
+              ).bind(
+                `sale_${Date.now()}_${generateRandomSaltHex(3)}`,
+                creatorId,
+                creatorEarnings,
+                `Album Sale Earning: '${albumTitle}'`,
+                `${buyerName} purchased your album for ₹${amount.toFixed(2)}`,
+                nowIso
+              ).run();
+            }
+          }
+          const w = await env.DB.prepare("SELECT * FROM wallets WHERE user_id = ?").bind(authUser.uid).first();
+          return jsonResponse({ success: true, wallet: w });
+        }
+        return errorResponse("Database unavailable.", 503);
+      } catch (e) {
+        return errorResponse("Album purchase failed: " + e.message, 500);
+      }
+    }
+
     // ── PROXY ROUTE (Universal HLS/MP4 Streaming Engine with SSRF Protection) ────
 
     if (url.pathname === "/proxy") {
+      if (method !== "GET" && method !== "HEAD") {
+        return errorResponse("Method Not Allowed: /proxy only supports GET and HEAD.", 405);
+      }
+
+      const clientIp = getClientIP(request);
+      if (!checkRateLimit(`proxy_${clientIp}`, 240, 60000)) {
+        return errorResponse("Proxy rate limit exceeded. Please slow down.", 429);
+      }
+
       const targetUrl = url.searchParams.get("url");
       const referer = url.searchParams.get("referer");
 
@@ -6219,62 +7281,87 @@ export default {
         parsedTarget.hostname = parsedTarget.hostname.replace(/^hv-/, "ev-");
       }
 
-      const reqHeaders = new Headers(request.headers);
-      for (const [key, val] of Object.entries(BROWSER_HEADERS)) {
-        if (!reqHeaders.has(key)) reqHeaders.set(key, val);
-      }
+      const buildUpstreamHeaders = (targetObj) => {
+        const reqHeaders = new Headers(request.headers);
+        for (const [key, val] of Object.entries(BROWSER_HEADERS)) {
+          if (!reqHeaders.has(key)) reqHeaders.set(key, val);
+        }
 
-      // Enforce modern Chrome User-Agent for datacenter, Go, Dart or curl callers
-      const incomingUA = request.headers.get("user-agent") || "";
-      if (!incomingUA || incomingUA.includes("Go-http-client") || incomingUA.includes("Dart") || incomingUA.includes("curl")) {
-        reqHeaders.set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36");
-      }
+        // Enforce modern Chrome User-Agent for datacenter, Go, Dart or curl callers
+        const incomingUA = request.headers.get("user-agent") || "";
+        if (!incomingUA || incomingUA.includes("Go-http-client") || incomingUA.includes("Dart") || incomingUA.includes("curl")) {
+          reqHeaders.set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36");
+        }
 
-      if (referer) {
-        reqHeaders.set("Referer", referer);
-        try {
-          reqHeaders.set("Origin", new URL(referer).origin);
-        } catch (_) {}
-      } else if (parsedTarget.hostname.includes("tik.porn")) {
-        reqHeaders.set("Referer", "https://tik.porn/");
-        reqHeaders.set("Origin", "https://tik.porn");
-      } else {
-        reqHeaders.set("Referer", parsedTarget.origin + "/");
-        reqHeaders.set("Origin", parsedTarget.origin);
-      }
+        if (referer) {
+          reqHeaders.set("Referer", referer);
+          try {
+            reqHeaders.set("Origin", new URL(referer).origin);
+          } catch (_) {}
+        } else if (targetObj.hostname.includes("tik.porn")) {
+          reqHeaders.set("Referer", "https://tik.porn/");
+          reqHeaders.set("Origin", "https://tik.porn");
+        } else {
+          reqHeaders.set("Referer", targetObj.origin + "/");
+          reqHeaders.set("Origin", targetObj.origin);
+        }
 
-      const cookie = getCookiesForSite(parsedTarget.hostname);
-      if (cookie) reqHeaders.set("Cookie", cookie);
+        const cookie = getCookiesForSite(targetObj.hostname);
+        if (cookie) reqHeaders.set("Cookie", cookie);
 
-      reqHeaders.delete("Host");
-      reqHeaders.delete("host");
-      reqHeaders.delete("cf-connecting-ip");
-      reqHeaders.delete("cf-ray");
-      reqHeaders.delete("x-forwarded-for");
-      reqHeaders.delete("x-real-ip");
+        reqHeaders.delete("Host");
+        reqHeaders.delete("host");
+        reqHeaders.delete("cf-connecting-ip");
+        reqHeaders.delete("cf-ray");
+        reqHeaders.delete("x-forwarded-for");
+        reqHeaders.delete("x-real-ip");
+        reqHeaders.delete("authorization");
+        return reqHeaders;
+      };
 
+      const MAX_REDIRECTS = 5;
+      let currentTarget = parsedTarget;
       let upstream;
       try {
-        upstream = await fetch(parsedTarget.toString(), {
-          method: request.method,
-          headers: reqHeaders,
-          body: request.method !== "GET" && request.method !== "HEAD" ? request.body : undefined,
-          redirect: "follow",
-        });
+        for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+          upstream = await fetch(currentTarget.toString(), {
+            method: request.method,
+            headers: buildUpstreamHeaders(currentTarget),
+            redirect: "manual",
+          });
+
+          if ([301, 302, 303, 307, 308].includes(upstream.status)) {
+            const loc = upstream.headers.get("Location");
+            if (!loc) break;
+            if (hop === MAX_REDIRECTS) {
+              return errorResponse("Too many redirects from upstream.", 502);
+            }
+            const nextUrl = new URL(loc, currentTarget);
+            if (isBlockedTargetUrl(nextUrl.toString())) {
+              return errorResponse("Forbidden: Redirect target points to blocked internal or private IP space.", 403);
+            }
+            if (nextUrl.hostname.includes("hv-h.phncdn.com") || nextUrl.hostname.startsWith("hv-")) {
+              nextUrl.hostname = nextUrl.hostname.replace(/^hv-/, "ev-");
+            }
+            currentTarget = nextUrl;
+            continue;
+          }
+          break;
+        }
       } catch (err) {
-        return jsonResponse({ error: "Upstream fetch failed: " + err.message, target: parsedTarget.toString() }, 502);
+        return jsonResponse({ error: "Upstream fetch failed: " + err.message, target: currentTarget.toString() }, 502);
       }
 
       const upstreamContentType = (upstream.headers.get("content-type") || "").toLowerCase();
       const isM3U8 =
         upstreamContentType.includes("mpegurl") ||
         upstreamContentType.includes("m3u8") ||
-        parsedTarget.pathname.endsWith(".m3u8") ||
-        parsedTarget.search.includes(".m3u8");
+        currentTarget.pathname.endsWith(".m3u8") ||
+        currentTarget.search.includes(".m3u8");
 
       if (isM3U8 && upstream.status >= 200 && upstream.status < 300) {
         const text = await upstream.text();
-        const rewritten = rewriteM3U8(text, parsedTarget.toString(), workerProxyBase, referer || "");
+        const rewritten = rewriteM3U8(text, currentTarget.toString(), workerProxyBase, referer || "");
         const resHeaders = new Headers(upstream.headers);
         for (const [k, v] of Object.entries(CORS_HEADERS)) resHeaders.set(k, v);
         resHeaders.set("Content-Type", "application/vnd.apple.mpegurl");
@@ -6290,5 +7377,4 @@ export default {
     }
 
     return jsonResponse({ error: "Not Found", path: url.pathname }, 404);
-  },
-};
+}

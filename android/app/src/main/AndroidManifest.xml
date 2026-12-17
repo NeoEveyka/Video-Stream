@@ -2,8 +2,8 @@
     package="video.play.in">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
@@ -33,7 +33,7 @@
         android:label="CNEVOZ"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon"
-        android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:requestLegacyExternalStorage="true"
         android:largeHeap="true"
         android:hardwareAccelerated="true"
@@ -102,13 +102,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
-            <!-- Deep link for Supabase Google OAuth redirect callback -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="io.supabase.flutter" android:host="login-callback" />
-            </intent-filter>
             <!-- HeyEV Custom Scheme Deep Links (heyev://play, heyev://watch, heyev://room) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -148,7 +141,12 @@
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/room" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/album" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/a" />
-                <!-- Legacy Cloudflare Workers Domain (for existing shared links) -->
+            </intent-filter>
+            <intent-filter>
+                <!-- Legacy Cloudflare Workers & Fallback Domains (without autoVerify) -->
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/connect" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/c" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />
@@ -225,13 +223,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
-            <!-- Supabase OAuth Deep Link -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="io.supabase.flutter" android:host="login-callback" />
-            </intent-filter>
             <!-- HeyEV Custom Scheme Deep Links -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -270,6 +261,11 @@
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/room" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/album" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/a" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/connect" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/c" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />
@@ -344,13 +340,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
-            <!-- Supabase OAuth Deep Link -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="io.supabase.flutter" android:host="login-callback" />
-            </intent-filter>
             <!-- HeyEV Custom Scheme Deep Links -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -389,6 +378,11 @@
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/room" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/album" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/a" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/connect" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/c" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />
@@ -463,13 +457,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
-            <!-- Supabase OAuth Deep Link -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="io.supabase.flutter" android:host="login-callback" />
-            </intent-filter>
             <!-- HeyEV Custom Scheme Deep Links -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -508,6 +495,11 @@
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/room" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/album" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/a" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/connect" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/c" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />
@@ -582,13 +574,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
-            <!-- Supabase OAuth Deep Link -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="io.supabase.flutter" android:host="login-callback" />
-            </intent-filter>
             <!-- HeyEV Custom Scheme Deep Links -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -627,6 +612,11 @@
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/room" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/album" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/a" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/connect" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/c" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />
@@ -701,13 +691,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
-            <!-- Supabase OAuth Deep Link -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="io.supabase.flutter" android:host="login-callback" />
-            </intent-filter>
             <!-- HeyEV Custom Scheme Deep Links -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -746,6 +729,11 @@
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/room" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/album" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/a" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/connect" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/c" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />

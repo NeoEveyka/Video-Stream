@@ -15,9 +15,10 @@ import (
 type TelegramProxy struct {
 	proxy     *httputil.ReverseProxy
 	targetURL string
+	secret    string
 }
 
-func NewTelegramProxy(targetURL string) *TelegramProxy {
+func NewTelegramProxy(targetURL string, secret string) *TelegramProxy {
 	if targetURL == "" {
 		targetURL = "http://127.0.0.1:8000"
 	}
@@ -28,6 +29,15 @@ func NewTelegramProxy(targetURL string) *TelegramProxy {
 	}
 
 	proxy := httputil.NewSingleHostReverseProxy(target)
+	origDirector := proxy.Director
+	trimmedSecret := strings.TrimSpace(secret)
+	proxy.Director = func(req *http.Request) {
+		origDirector(req)
+		if trimmedSecret != "" {
+			req.Header.Set("X-TG-Streamer-Secret", trimmedSecret)
+			req.Header.Set("Authorization", "Bearer "+trimmedSecret)
+		}
+	}
 
 	// Flush immediately for streaming video chunks to player
 	proxy.FlushInterval = -1
@@ -49,6 +59,7 @@ func NewTelegramProxy(targetURL string) *TelegramProxy {
 	return &TelegramProxy{
 		proxy:     proxy,
 		targetURL: targetURL,
+		secret:    trimmedSecret,
 	}
 }
 
@@ -70,7 +81,15 @@ func (tp *TelegramProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // CheckHealth queries the internal Python engine's /ping endpoint
 func (tp *TelegramProxy) CheckHealth() (bool, map[string]interface{}) {
 	client := &http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Get(tp.targetURL + "/ping")
+	req, err := http.NewRequest("GET", tp.targetURL+"/ping", nil)
+	if err != nil {
+		return false, map[string]interface{}{"status": "offline", "error": err.Error()}
+	}
+	if tp.secret != "" {
+		req.Header.Set("X-TG-Streamer-Secret", tp.secret)
+		req.Header.Set("Authorization", "Bearer "+tp.secret)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return false, map[string]interface{}{
 			"status": "offline",

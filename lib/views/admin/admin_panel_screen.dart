@@ -2070,7 +2070,6 @@ class AdminRazorpayScreen extends StatefulWidget {
 
 class _AdminRazorpayScreenState extends State<AdminRazorpayScreen> {
   final _keyIdController = TextEditingController();
-  final _keySecretController = TextEditingController();
   bool _isEnabled = false;
   bool _isLoading = true;
   bool _isSaving = false;
@@ -2084,7 +2083,6 @@ class _AdminRazorpayScreenState extends State<AdminRazorpayScreen> {
   @override
   void dispose() {
     _keyIdController.dispose();
-    _keySecretController.dispose();
     super.dispose();
   }
 
@@ -2093,7 +2091,6 @@ class _AdminRazorpayScreenState extends State<AdminRazorpayScreen> {
     if (mounted) {
       setState(() {
         _keyIdController.text = config.keyId;
-        _keySecretController.text = config.keySecret;
         _isEnabled = config.isEnabled;
         _isLoading = false;
       });
@@ -2115,7 +2112,6 @@ class _AdminRazorpayScreenState extends State<AdminRazorpayScreen> {
     setState(() => _isSaving = true);
     final newConfig = RazorpayConfigModel(
       keyId: keyId,
-      keySecret: _keySecretController.text.trim(),
       isEnabled: _isEnabled,
     );
 
@@ -2199,13 +2195,10 @@ class _AdminRazorpayScreenState extends State<AdminRazorpayScreen> {
                             hint: "rzp_live_... or rzp_test_...",
                             prefixIcon: Icons.key_rounded,
                           ),
-                          const SizedBox(height: 14),
-                          CustomTextField(
-                            controller: _keySecretController,
-                            label: "Razorpay Key Secret",
-                            hint: "Enter Key Secret",
-                            prefixIcon: Icons.lock_rounded,
-                            obscureText: true,
+                          const SizedBox(height: 12),
+                          Text(
+                            "Note: Razorpay Key Secret is stored exclusively on the server via Cloudflare Worker secrets (RAZORPAY_KEY_SECRET) and is never synced to the client.",
+                            style: TextStyle(color: AppColors.textMuted, fontSize: 11.5),
                           ),
                           const SizedBox(height: 20),
                           PrimaryGradientButton(

@@ -587,9 +587,10 @@ class LinkProvider extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
+      debugPrint("LinkProvider addLink error: $e");
       _isLoading = false;
       notifyListeners();
-      return true;
+      return false;
     }
   }
 
@@ -680,7 +681,7 @@ class LinkProvider extends ChangeNotifier {
 
       WatchHistoryService.updateEntryLink(updatedLink);
       if (!_isTempLink(updatedLink)) {
-        _dbService.updateLink(updatedLink);
+        unawaited(updateLink(updatedLink));
       }
     } else {
       _isLoading = false;

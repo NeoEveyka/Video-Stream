@@ -1,5 +1,6 @@
 import os
 import re
+import hmac
 import math
 import mimetypes
 import logging
@@ -13,7 +14,7 @@ try:
 except RuntimeError:
     asyncio.set_event_loop(asyncio.new_event_loop())
 
-from fastapi import FastAPI, HTTPException, Request, Query, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Query, Response
 from fastapi.responses import StreamingResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pyrogram import Client
@@ -87,14 +88,39 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Enable CORS for Flutter web / apps
+# Enable CORS without unsafe wildcard + credentials combination
+_raw_origins = os.environ.get("ALLOWED_ORIGINS", "*").strip()
+_allowed_origins = [o.strip() for o in _raw_origins.split(",") if o.strip()] or ["*"]
+_allow_credentials = "*" not in _allowed_origins
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_allowed_origins,
+    allow_credentials=_allow_credentials,
+    allow_methods=["GET", "HEAD", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Range", "X-TG-Streamer-Secret"],
 )
+
+
+def verify_tg_streamer_auth(request: Request):
+    """Enforce shared-secret/bearer header auth between Go gateway and TG-Streamer."""
+    expected = os.environ.get("TG_STREAMER_SECRET", "").strip()
+    if not expected:
+        if os.environ.get("ALLOW_INSECURE_LOCAL_TG_STREAMER", "").strip().lower() == "true":
+            return
+        raise HTTPException(
+            status_code=500,
+            detail="Server misconfigured: TG_STREAMER_SECRET is not set.",
+        )
+
+    provided = request.headers.get("X-TG-Streamer-Secret", "").strip()
+    if not provided:
+        auth_header = request.headers.get("Authorization", "").strip()
+        if auth_header.startswith("Bearer "):
+            provided = auth_header[7:].strip()
+
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=401, detail="Unauthorized")
 
 
 @app.get("/")
@@ -288,7 +314,22 @@ def translate_to_english(text: str) -> str:
     return text
 
 
-@app.get("/extract")
+def get_media_thumb_obj(media, msg=None):
+    """Finds best available thumbnail object from media or message."""
+    if not media and not msg:
+        return None
+    thumbs = getattr(media, "thumbs", None)
+    if thumbs and len(thumbs) > 0:
+        return thumbs[0]
+    thumb = getattr(media, "thumb", None) or getattr(media, "thumbnail", None)
+    if thumb:
+        return thumb
+    if msg and getattr(msg, "photo", None):
+        return msg.photo
+    return None
+
+
+@app.get("/extract", dependencies=[Depends(verify_tg_streamer_auth)])
 async def extract_media_info(request: Request, url: str = Query(..., description="Telegram post URL")):
     """
     Accepts a Telegram URL (e.g. https://t.me/c5cel5gl441w/1738)
@@ -335,14 +376,12 @@ async def extract_media_info(request: Request, url: str = Query(..., description
 
         # Chat ID string for URL safe formatting
         chat_param = str(chat_target)
-        base_url = str(request.base_url).rstrip("/")
-        stream_url = f"{base_url}/stream/{chat_param}/{message_id}"
-        download_url = f"{base_url}/download/{chat_param}/{message_id}"
+        stream_url = f"/stream/{chat_param}/{message_id}"
+        download_url = f"/download/{chat_param}/{message_id}"
 
         # Thumbnail URL
-        thumbs = getattr(media, "thumbs", None)
-        has_thumb = bool(thumbs and len(thumbs) > 0)
-        thumb_url = f"{base_url}/thumb/{chat_param}/{message_id}" if has_thumb else None
+        thumb_obj = get_media_thumb_obj(media, msg)
+        thumb_url = f"/thumb/{chat_param}/{message_id}" if thumb_obj else None
 
         # Title / Caption formatting & Auto-English Translation
         caption = getattr(msg, "caption", None)
@@ -353,7 +392,7 @@ async def extract_media_info(request: Request, url: str = Query(..., description
                 title = first_line
 
         original_title = title
-        title_en = translate_to_english(title)
+        title_en = await asyncio.to_thread(translate_to_english, title)
 
         return {
             "success": True,
@@ -421,7 +460,7 @@ async def stream_media_generator(client: Client, media, offset_bytes: int, lengt
         pass
 
 
-@app.api_route("/stream/{chat_id}/{message_id}", methods=["GET", "HEAD"])
+@app.api_route("/stream/{chat_id}/{message_id}", methods=["GET", "HEAD"], dependencies=[Depends(verify_tg_streamer_auth)])
 async def stream_media_endpoint(chat_id: str, message_id: int, request: Request):
     """
     Streams video file chunks directly to video players (ExoPlayer, Flutter video_player, browsers).
@@ -512,7 +551,7 @@ async def stream_media_endpoint(chat_id: str, message_id: int, request: Request)
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/download/{chat_id}/{message_id}")
+@app.get("/download/{chat_id}/{message_id}", dependencies=[Depends(verify_tg_streamer_auth)])
 async def download_media_endpoint(chat_id: str, message_id: int):
     """Direct download link with attachment header."""
     if not bot or not getattr(bot, "is_connected", False):
@@ -558,7 +597,7 @@ async def download_media_endpoint(chat_id: str, message_id: int):
 _thumb_cache: dict = {}
 
 
-@app.get("/thumb/{chat_id}/{message_id}")
+@app.get("/thumb/{chat_id}/{message_id}", dependencies=[Depends(verify_tg_streamer_auth)])
 async def get_thumbnail_endpoint(chat_id: str, message_id: int):
     """
     Returns JPEG thumbnail image of the media directly for video preview cards.
@@ -593,11 +632,11 @@ async def get_thumbnail_endpoint(chat_id: str, message_id: int):
         if not media:
             raise HTTPException(status_code=404, detail="Media not found")
 
-        thumbs = getattr(media, "thumbs", None)
-        if not thumbs:
+        thumb_obj = get_media_thumb_obj(media, msg)
+        if not thumb_obj:
             raise HTTPException(status_code=404, detail="No thumbnail available for this media")
 
-        thumb_data = await bot.download_media(thumbs[0], in_memory=True)
+        thumb_data = await bot.download_media(thumb_obj, in_memory=True)
         raw_bytes = bytes(thumb_data.getbuffer())
 
         if len(_thumb_cache) > 200:

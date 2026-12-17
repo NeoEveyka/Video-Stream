@@ -3132,6 +3132,14 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
 
                                     description: "Album Unlock: ${targetAlbum.title}",
 
+                                    purpose: 'album_purchase',
+
+                                    albumId: targetAlbum.id,
+
+                                    albumTitle: targetAlbum.title,
+
+                                    creatorId: targetAlbum.userId,
+
                                   );
 
 

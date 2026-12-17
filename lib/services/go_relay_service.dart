@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../models/direct_chat_message_model.dart';
 import '../models/user_model.dart';
 import '../utils/constants.dart';
+import 'cloudflare_auth_service.dart';
 
 /// Central Realtime Engine communicating directly with the Go High-Speed Server
 /// Handles:
@@ -88,7 +89,13 @@ class GoRelayService {
   }
 
   Future<void> _establishSocketConnection() async {
+    if (kIsWeb) return; // dart:io WebSocket is unsupported on Flutter Web
     if (_currentUser == null || _isConnecting || _isDisposed || _isBackgroundPaused) return;
+    final jwtToken = CloudflareAuthService.instance.jwtToken;
+    if (jwtToken == null || jwtToken.isEmpty) {
+      debugPrint("⚠️ GoRelayService: skipping WebSocket connect without authenticated JWT.");
+      return;
+    }
     _isConnecting = true;
 
     try {
@@ -112,10 +119,24 @@ class GoRelayService {
             base = "ws://$base";
           }
 
-          final uri = Uri.parse("$base/ws?userId=${_currentUser!.uid}&userName=${Uri.encodeComponent(_currentUser!.displayName)}");
+          final baseUri = Uri.parse(base);
+          final wsPath = baseUri.path.endsWith('/')
+              ? '${baseUri.path}ws'
+              : '${baseUri.path}/ws';
+          final uri = baseUri.replace(
+            path: wsPath,
+            queryParameters: {
+              'token': jwtToken,
+              'userId': _currentUser!.uid,
+              'userName': _currentUser!.displayName,
+            },
+          );
 
           _socket = await WebSocket.connect(
             uri.toString(),
+            headers: {
+              'Authorization': 'Bearer $jwtToken',
+            },
           ).timeout(const Duration(seconds: 4));
           _socket?.pingInterval = const Duration(seconds: 25);
 

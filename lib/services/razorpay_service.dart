@@ -1,25 +1,25 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/constants.dart';
+import 'cloudflare_auth_service.dart';
 import 'cloudflare_db_service.dart';
 
 class RazorpayConfigModel {
   final String keyId;
-  final String keySecret;
   final bool isEnabled;
 
   RazorpayConfigModel({
     this.keyId = '',
-    this.keySecret = '',
     this.isEnabled = false,
   });
 
   Map<String, dynamic> toMap() {
     return {
       'keyId': keyId,
-      'keySecret': keySecret,
       'isEnabled': isEnabled,
       'updatedAt': DateTime.now().toIso8601String(),
     };
@@ -29,7 +29,6 @@ class RazorpayConfigModel {
     if (map == null) return RazorpayConfigModel();
     return RazorpayConfigModel(
       keyId: map['keyId'] ?? '',
-      keySecret: map['keySecret'] ?? '',
       isEnabled: map['isEnabled'] ?? false,
     );
   }
@@ -107,12 +106,16 @@ class RazorpayService {
     }
   }
 
-  /// Launches Official Razorpay Payment SDK Gateway
+  /// Launches Official Razorpay Payment SDK Gateway with Server-Side Order Creation & Signature Verification
   static Future<RazorpayCheckoutResult> processPayment({
     required double amount,
     required String userEmail,
     required String userName,
     required String description,
+    String purpose = 'wallet_topup',
+    String albumId = '',
+    String albumTitle = '',
+    String creatorId = '',
   }) async {
     final config = await getConfig();
 
@@ -130,28 +133,140 @@ class RazorpayService {
       );
     }
 
+    final token = CloudflareAuthService.instance.jwtToken;
+    if (token == null || token.isEmpty) {
+      return RazorpayCheckoutResult(
+        success: false,
+        message: "Please sign in again before making a payment.",
+      );
+    }
+
+    final baseUrl = AppConstants.cfWorkerHost.replaceAll(RegExp(r'/+$'), '');
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer $token',
+    };
+
+    // 1. Create authenticated Razorpay Order on server
+    String serverOrderId;
+    int orderAmountPaise;
+    String checkoutKeyId = config.keyId.trim();
+    try {
+      final orderRes = await http
+          .post(
+            Uri.parse('$baseUrl/api/payment/create-order'),
+            headers: headers,
+            body: jsonEncode({
+              'amount': amount,
+              'purpose': purpose,
+              'albumId': albumId,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      final orderData = jsonDecode(orderRes.body) as Map<String, dynamic>;
+      if (orderRes.statusCode < 200 ||
+          orderRes.statusCode >= 300 ||
+          orderData['success'] != true ||
+          (orderData['orderId']?.toString().isEmpty ?? true)) {
+        return RazorpayCheckoutResult(
+          success: false,
+          message: orderData['error']?.toString() ??
+              'Failed to create payment order on server.',
+        );
+      }
+
+      serverOrderId = orderData['orderId'].toString();
+      orderAmountPaise =
+          (orderData['amount'] as num?)?.round() ?? (amount * 100).round();
+      final serverKeyId = orderData['keyId']?.toString().trim() ?? '';
+      if (serverKeyId.isNotEmpty) {
+        checkoutKeyId = serverKeyId;
+      }
+    } catch (e) {
+      return RazorpayCheckoutResult(
+        success: false,
+        message: "Failed to initialize payment order: $e",
+      );
+    }
+
     final Completer<RazorpayCheckoutResult> completer = Completer<RazorpayCheckoutResult>();
     late Razorpay razorpay;
 
     try {
       razorpay = Razorpay();
 
-      razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, (PaymentSuccessResponse response) {
+      razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, (PaymentSuccessResponse response) async {
         debugPrint("Razorpay Payment SUCCESS: ${response.paymentId}");
-        if (!completer.isCompleted) {
-          completer.complete(
-            RazorpayCheckoutResult(
-              success: true,
-              message: "Payment verified successfully by Razorpay!",
-              paymentId: response.paymentId,
-              orderId: response.orderId,
-              signature: response.signature,
-            ),
-          );
-        }
         try {
           razorpay.clear();
         } catch (_) {}
+
+        final paymentId = response.paymentId ?? '';
+        final orderId = response.orderId ?? serverOrderId;
+        final signature = response.signature ?? '';
+
+        if (paymentId.isEmpty || orderId.isEmpty || signature.isEmpty) {
+          if (!completer.isCompleted) {
+            completer.complete(
+              RazorpayCheckoutResult(
+                success: false,
+                message: "Payment response missing verification signature.",
+              ),
+            );
+          }
+          return;
+        }
+
+        // 2. Verify HMAC-SHA256 signature on server before reporting success
+        try {
+          final verifyRes = await http
+              .post(
+                Uri.parse('$baseUrl/api/payment/verify'),
+                headers: headers,
+                body: jsonEncode({
+                  'orderId': orderId,
+                  'paymentId': paymentId,
+                  'signature': signature,
+                  'purpose': purpose,
+                  'albumId': albumId,
+                  'albumTitle': albumTitle,
+                  'creatorId': creatorId,
+                  'buyerName': userName,
+                }),
+              )
+              .timeout(const Duration(seconds: 15));
+
+          final verifyData = jsonDecode(verifyRes.body) as Map<String, dynamic>;
+          final ok = verifyRes.statusCode >= 200 &&
+              verifyRes.statusCode < 300 &&
+              verifyData['success'] == true &&
+              verifyData['verified'] == true;
+
+          if (!completer.isCompleted) {
+            completer.complete(
+              RazorpayCheckoutResult(
+                success: ok,
+                message: ok
+                    ? "Payment verified successfully by server!"
+                    : (verifyData['error']?.toString() ??
+                        "Server payment signature verification failed."),
+                paymentId: paymentId,
+                orderId: orderId,
+                signature: signature,
+              ),
+            );
+          }
+        } catch (e) {
+          if (!completer.isCompleted) {
+            completer.complete(
+              RazorpayCheckoutResult(
+                success: false,
+                message: "Payment verification request failed: $e",
+              ),
+            );
+          }
+        }
       });
 
       razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse response) {
@@ -187,11 +302,12 @@ class RazorpayService {
         } catch (_) {}
       });
 
-      final amountInPaise = (amount * 100).toInt();
+      final amountInPaise = orderAmountPaise > 0 ? orderAmountPaise : (amount * 100).round();
 
       final options = {
-        'key': config.keyId.trim(),
+        'key': checkoutKeyId,
         'amount': amountInPaise,
+        'order_id': serverOrderId,
         'name': 'CNEVOZ',
         'description': description,
         'prefill': {

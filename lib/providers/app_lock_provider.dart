@@ -1,21 +1,27 @@
+import 'dart:convert';
 import 'dart:io' show Platform;
+import 'dart:math';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:pointycastle/export.dart' as pc;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AppLockProvider extends ChangeNotifier {
   static const String _keyEnabled = 'app_lock_enabled';
-  static const String _keyPin = 'app_lock_pin';
+  static const String _keyLegacyPin = 'app_lock_pin';
+  static const String _keyPinHash = 'app_lock_pin_pbkdf2_v1';
   static const String _keyBiometric = 'app_lock_biometric_enabled';
   static const String _keyLockDelay = 'app_lock_delay_seconds';
   static const String _keyBlackScreenMinimize = 'app_lock_black_screen_minimize';
 
   final LocalAuthentication _auth = LocalAuthentication();
+  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
 
   bool _isLockEnabled = false;
-  String _savedPin = '';
+  String _savedPinHash = '';
   bool _isBiometricEnabled = false;
   bool _canCheckBiometrics = false;
   bool _isUnlocked = false;
@@ -28,7 +34,7 @@ class AppLockProvider extends ChangeNotifier {
   bool _isAuthenticatingBiometrics = false;
 
   bool get isLockEnabled => _isLockEnabled;
-  String get savedPin => _savedPin;
+  bool get hasPinConfigured => _savedPinHash.isNotEmpty;
   bool get isBiometricEnabled => _isBiometricEnabled;
   bool get canCheckBiometrics => _canCheckBiometrics;
   bool get isUnlocked => _isUnlocked;
@@ -65,11 +71,47 @@ class AppLockProvider extends ChangeNotifier {
     _loadSettings();
   }
 
+  static String _hashPinWithSalt(String pin, [String? existingSaltB64]) {
+    final Uint8List saltBytes;
+    if (existingSaltB64 != null) {
+      saltBytes = base64Decode(existingSaltB64);
+    } else {
+      final rnd = Random.secure();
+      saltBytes = Uint8List.fromList(List<int>.generate(16, (_) => rnd.nextInt(256)));
+    }
+    final derivator = pc.PBKDF2KeyDerivator(pc.HMac(pc.SHA256Digest(), 64));
+    derivator.init(pc.Pbkdf2Parameters(saltBytes, 10000, 32));
+    final derived = derivator.process(Uint8List.fromList(utf8.encode(pin)));
+    return "${base64Encode(saltBytes)}:${base64Encode(derived)}";
+  }
+
+  static bool _constantTimeEquals(String a, String b) {
+    final bytesA = utf8.encode(a);
+    final bytesB = utf8.encode(b);
+    if (bytesA.length != bytesB.length) return false;
+    var diff = 0;
+    for (var i = 0; i < bytesA.length; i++) {
+      diff |= bytesA[i] ^ bytesB[i];
+    }
+    return diff == 0;
+  }
+
   Future<void> _loadSettings() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       _isLockEnabled = prefs.getBool(_keyEnabled) ?? false;
-      _savedPin = prefs.getString(_keyPin) ?? '';
+      _savedPinHash = await _secureStorage.read(key: _keyPinHash) ?? '';
+
+      // Graceful migration from legacy plaintext SharedPreferences PIN
+      final legacyPin = prefs.getString(_keyLegacyPin);
+      if (legacyPin != null && legacyPin.isNotEmpty) {
+        if (_savedPinHash.isEmpty) {
+          _savedPinHash = _hashPinWithSalt(legacyPin);
+          await _secureStorage.write(key: _keyPinHash, value: _savedPinHash);
+        }
+        await prefs.remove(_keyLegacyPin);
+      }
+
       _isBiometricEnabled = prefs.getBool(_keyBiometric) ?? false;
       _lockDelaySeconds = prefs.getInt(_keyLockDelay) ?? 0;
       _isBlackScreenOnMinimize = prefs.getBool(_keyBlackScreenMinimize) ?? true;
@@ -179,11 +221,13 @@ class AppLockProvider extends ChangeNotifier {
 
   Future<bool> enableLock(String newPin) async {
     try {
+      final hashed = _hashPinWithSalt(newPin);
+      await _secureStorage.write(key: _keyPinHash, value: hashed);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_keyEnabled, true);
-      await prefs.setString(_keyPin, newPin);
+      await prefs.remove(_keyLegacyPin);
       _isLockEnabled = true;
-      _savedPin = newPin;
+      _savedPinHash = hashed;
       _isUnlocked = true;
       await _applyNativeSecurityFlag();
       notifyListeners();
@@ -195,12 +239,13 @@ class AppLockProvider extends ChangeNotifier {
 
   Future<bool> disableLock() async {
     try {
+      await _secureStorage.delete(key: _keyPinHash);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_keyEnabled, false);
-      await prefs.remove(_keyPin);
+      await prefs.remove(_keyLegacyPin);
       await prefs.setBool(_keyBiometric, false);
       _isLockEnabled = false;
-      _savedPin = '';
+      _savedPinHash = '';
       _isBiometricEnabled = false;
       _isUnlocked = true;
       _pausedTimestamp = null;
@@ -214,9 +259,11 @@ class AppLockProvider extends ChangeNotifier {
 
   Future<bool> changePin(String newPin) async {
     try {
+      final hashed = _hashPinWithSalt(newPin);
+      await _secureStorage.write(key: _keyPinHash, value: hashed);
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_keyPin, newPin);
-      _savedPin = newPin;
+      await prefs.remove(_keyLegacyPin);
+      _savedPinHash = hashed;
       _isUnlocked = true;
       notifyListeners();
       return true;
@@ -226,11 +273,17 @@ class AppLockProvider extends ChangeNotifier {
   }
 
   bool verifyPin(String inputPin) {
-    if (inputPin == _savedPin) {
-      _isUnlocked = true;
-      notifyListeners();
-      return true;
-    }
+    if (_savedPinHash.isEmpty || !_savedPinHash.contains(':')) return false;
+    final parts = _savedPinHash.split(':');
+    if (parts.length != 2) return false;
+    try {
+      final candidateHash = _hashPinWithSalt(inputPin, parts[0]);
+      if (_constantTimeEquals(candidateHash, _savedPinHash)) {
+        _isUnlocked = true;
+        notifyListeners();
+        return true;
+      }
+    } catch (_) {}
     return false;
   }
 

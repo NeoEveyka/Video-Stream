@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -15,6 +14,8 @@ import (
 	"url-video-stream-server/internal/config"
 	"url-video-stream-server/internal/httpx"
 )
+
+const maxManifestBytes = 5 * 1024 * 1024 // 5 MB cap for HLS manifests to prevent OOM DoS
 
 var (
 	// Precompiled regular expressions for high-throughput HLS manifest rewriting
@@ -27,29 +28,12 @@ type StreamProxy struct {
 
 func NewStreamProxy() *StreamProxy {
 	return &StreamProxy{
-		client: httpx.StreamingClient,
+		client: httpx.SafeStreamingClient,
 	}
 }
 
 func isBlockedTargetURL(target string) bool {
-	parsed, err := url.Parse(target)
-	if err != nil {
-		return true
-	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return true
-	}
-	host := strings.ToLower(parsed.Hostname())
-	if host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1" || host == "169.254.169.254" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	if ip != nil {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
-			return true
-		}
-	}
-	return false
+	return httpx.IsBlockedTargetURL(target)
 }
 
 func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -244,7 +228,11 @@ func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Filter HLS manifest to strip ad tags and rewrite relative/child URLs to stream through proxy
 	if isHlsManifest && method == "GET" && upstreamResp.StatusCode == http.StatusOK {
-		rawBody, readErr := io.ReadAll(upstreamResp.Body)
+		rawBody, readErr := io.ReadAll(io.LimitReader(upstreamResp.Body, maxManifestBytes+1))
+		if readErr == nil && len(rawBody) > maxManifestBytes {
+			http.Error(w, "Manifest too large", http.StatusBadGateway)
+			return
+		}
 		if readErr == nil {
 			refererParam := upstreamReq.Header.Get("Referer")
 			filteredBody := adblock.FilterM3U8(string(rawBody))

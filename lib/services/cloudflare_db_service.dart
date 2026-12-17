@@ -96,9 +96,17 @@ class CloudflareDbService {
     });
 
     try {
-      await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 5));
+      final res = await http
+          .post(uri, headers: _headers, body: body)
+          .timeout(const Duration(seconds: 5));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        final msg = "CloudflareDbService addLink failed (${res.statusCode}): ${res.body}";
+        debugPrint(msg);
+        throw Exception(msg);
+      }
     } catch (e) {
       debugPrint("CloudflareDbService addLink error: $e");
+      rethrow;
     }
   }
 
@@ -149,9 +157,17 @@ class CloudflareDbService {
     });
 
     try {
-      await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 5));
+      final res = await http
+          .post(uri, headers: _headers, body: body)
+          .timeout(const Duration(seconds: 5));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        final msg = "CloudflareDbService updateLink failed (${res.statusCode}): ${res.body}";
+        debugPrint(msg);
+        throw Exception(msg);
+      }
     } catch (e) {
       debugPrint("CloudflareDbService updateLink error: $e");
+      rethrow;
     }
   }
 
@@ -995,6 +1011,162 @@ class CloudflareDbService {
       debugPrint("CloudflareDbService fetchUserConnectionsCloud error: $e");
     }
     return [];
+  }
+
+  // ── Wallet & Withdrawal D1 Cloud Service ──────────────────────────────────
+
+  Future<Map<String, dynamic>?> fetchWalletData(String userId) async {
+    if (userId.isEmpty) return null;
+    final uri = Uri.parse("$_baseUrl/api/wallet?userId=${Uri.encodeComponent(userId)}");
+    try {
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 10));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+      debugPrint("CloudflareDbService fetchWalletData failed (${res.statusCode}): ${res.body}");
+    } catch (e) {
+      debugPrint("CloudflareDbService fetchWalletData error: $e");
+    }
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> requestWithdrawalCloud({
+    required String userName,
+    required String userEmail,
+    required double amount,
+    required String upiId,
+    String bankDetails = '',
+    String accountNumber = '',
+    String ifscCode = '',
+    String accountHolderName = '',
+    String bankName = '',
+  }) async {
+    final uri = Uri.parse("$_baseUrl/api/wallet/withdraw");
+    final res = await http
+        .post(
+          uri,
+          headers: _headers,
+          body: jsonEncode({
+            'userName': userName,
+            'userEmail': userEmail,
+            'amount': amount,
+            'upiId': upiId,
+            'bankDetails': bankDetails,
+            'accountNumber': accountNumber,
+            'ifscCode': ifscCode,
+            'accountHolderName': accountHolderName,
+            'bankName': bankName,
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode >= 200 && res.statusCode < 300 && data['success'] == true) {
+      return data;
+    }
+    throw Exception(data['error']?.toString() ?? 'Withdrawal request failed (${res.statusCode})');
+  }
+
+  Future<bool> purchaseAlbumWithWalletCloud({
+    required String albumId,
+    required String albumTitle,
+    required String creatorId,
+    required String buyerName,
+    required double amount,
+  }) async {
+    final uri = Uri.parse("$_baseUrl/api/wallet/purchase-album");
+    final res = await http
+        .post(
+          uri,
+          headers: _headers,
+          body: jsonEncode({
+            'albumId': albumId,
+            'albumTitle': albumTitle,
+            'creatorId': creatorId,
+            'buyerName': buyerName,
+            'amount': amount,
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    return res.statusCode >= 200 && res.statusCode < 300 && data['success'] == true;
+  }
+
+  Future<Map<String, dynamic>?> fetchAdminWalletOverview() async {
+    final uri = Uri.parse("$_baseUrl/api/admin/wallet/overview");
+    try {
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 12));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (e) {
+      debugPrint("CloudflareDbService fetchAdminWalletOverview error: $e");
+    }
+    return null;
+  }
+
+  Future<bool> approveWithdrawalAdmin(
+    String withdrawalId, {
+    String status = 'approved',
+    String? transactionHash,
+  }) async {
+    final uri = Uri.parse("$_baseUrl/api/admin/wallet/approve-withdrawal");
+    final res = await http
+        .post(
+          uri,
+          headers: _headers,
+          body: jsonEncode({
+            'withdrawalId': withdrawalId,
+            'status': status,
+            if (transactionHash != null) 'transactionHash': transactionHash,
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+    return res.statusCode >= 200 && res.statusCode < 300;
+  }
+
+  Future<bool> rejectWithdrawalAdmin(String withdrawalId, String reason) async {
+    final uri = Uri.parse("$_baseUrl/api/admin/wallet/reject-withdrawal");
+    final res = await http
+        .post(
+          uri,
+          headers: _headers,
+          body: jsonEncode({
+            'withdrawalId': withdrawalId,
+            'reason': reason,
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+    return res.statusCode >= 200 && res.statusCode < 300;
+  }
+
+  Future<Map<String, dynamic>> creditUserWalletAdmin(
+    String targetInput,
+    double amount,
+    String reason,
+  ) async {
+    final uri = Uri.parse("$_baseUrl/api/admin/wallet/credit");
+    final res = await http
+        .post(
+          uri,
+          headers: _headers,
+          body: jsonEncode({
+            'target': targetInput,
+            'amount': amount,
+            'reason': reason,
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode >= 200 && res.statusCode < 300 && data['success'] == true) {
+      return {
+        'success': true,
+        'message': data['message'] ?? 'Successfully credited wallet',
+      };
+    }
+    return {
+      'success': false,
+      'message': data['error'] ?? 'Failed to credit (${res.statusCode})',
+    };
   }
 
   LinkModel _mapToLinkModel(Map<String, dynamic> row) {

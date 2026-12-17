@@ -30,9 +30,6 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   void _showAddMoneyDialog() {
-    final amountController = TextEditingController(text: "100");
-    bool isProcessing = false;
-
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -40,159 +37,12 @@ class _WalletScreenState extends State<WalletScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-                top: 20,
-                left: 20,
-                right: 20,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: AppColors.glassBorder,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Icon(Icons.add_card_rounded,
-                          color: AppColors.primaryLight, size: 22),
-                      SizedBox(width: 10),
-                      Text(
-                        "Add Money to Wallet",
-                        style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  CustomTextField(
-                    controller: amountController,
-                    label: "Amount (₹)",
-                    hint: "Enter amount to top up",
-                    prefixIcon: Icons.currency_rupee_rounded,
-                    keyboardType: TextInputType.number,
-                  ),
-                  const SizedBox(height: 12),
-
-                  // Quick Amount Chips
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [50, 100, 200, 500, 1000].map((amt) {
-                      return GestureDetector(
-                        onTap: () {
-                          setModalState(() {
-                            amountController.text = amt.toString();
-                          });
-                        },
-                        child: Container(
-                          width: 58,
-                          height: 34,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: AppColors.cardBg,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppColors.glassBorder),
-                          ),
-                          child: Text(
-                            "+₹$amt",
-                            style: TextStyle(
-                              color: AppColors.primaryLight,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11.5,
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 20),
-
-                  PrimaryGradientButton(
-                    text: "Proceed to Pay via Razorpay",
-                    icon: Icons.payment_rounded,
-                    isLoading: isProcessing,
-                    onPressed: () async {
-                      final amt = double.tryParse(amountController.text.trim());
-                      if (amt == null || amt <= 0) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text("Enter a valid amount")),
-                        );
-                        return;
-                      }
-
-                      final walletProvider = context.read<WalletProvider>();
-                      final user = context.read<AuthProvider>().userModel;
-
-                      final checkoutResult = await RazorpayService.processPayment(
-                        amount: amt,
-                        userEmail: user.email,
-                        userName: user.displayName,
-                        description: "Wallet Balance Top Up",
-                      );
-
-                      if (!mounted) return;
-
-                      if (checkoutResult.success) {
-                        setModalState(() => isProcessing = true);
-                        await walletProvider.topUpWallet(amt, "Razorpay Gateway");
-                        if (ctx.mounted) {
-                          Navigator.of(ctx).pop();
-                        }
-                        if (mounted && context.mounted) {
-                          InAppNotification.show(
-                            context,
-                            title: "Wallet Top-up Success! 💰",
-                            message: "₹${amt.toStringAsFixed(2)} added to your wallet balance!",
-                            type: NotificationType.success,
-                          );
-                        }
-                      } else if (!checkoutResult.success &&
-                          checkoutResult.message != "Payment cancelled by user.") {
-                        if (mounted && context.mounted) {
-                          InAppNotification.show(
-                            context,
-                            title: "Top-up Failed",
-                            message: checkoutResult.message,
-                            type: NotificationType.error,
-                          );
-                        }
-                      }
-                    },
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+      builder: (ctx) => _AddMoneySheet(parentContext: context, isParentMounted: () => mounted),
     );
   }
 
   void _showWithdrawDialog() {
-    final amountController = TextEditingController();
-    final upiController = TextEditingController();
-    final bankController = TextEditingController();
-    bool isSubmitting = false;
-
     final walletProvider = context.read<WalletProvider>();
-    final maxAmount = walletProvider.balance;
-
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -200,230 +50,10 @@ class _WalletScreenState extends State<WalletScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-                top: 20,
-                left: 20,
-                right: 20,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: AppColors.glassBorder,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.send_rounded,
-                                color: Colors.amber, size: 22),
-                            SizedBox(width: 10),
-                            Text(
-                              "Request Withdrawal",
-                              style: TextStyle(
-                                color: AppColors.textPrimary,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 18,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          "Avail: ₹${maxAmount.toStringAsFixed(0)}",
-                          style: TextStyle(
-                              color: AppColors.successGreen,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    CustomTextField(
-                      controller: amountController,
-                      label: "Withdrawal Amount (₹)",
-                      hint: "Max ₹${maxAmount.toStringAsFixed(2)}",
-                      prefixIcon: Icons.currency_rupee_rounded,
-                      keyboardType: TextInputType.number,
-                      onChanged: (val) => setModalState(() {}),
-                    ),
-                    const SizedBox(height: 10),
-
-                    // Live 15% Platform Fee & Net Payout Calculation Card
-                    Builder(
-                      builder: (_) {
-                        final reqAmt = double.tryParse(amountController.text.trim()) ?? 0.0;
-                        final fee = reqAmt * 0.15;
-                        final netReceived = reqAmt * 0.85;
-
-                        return Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: AppColors.background,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppColors.glassBorder),
-                          ),
-                          child: Column(
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text("Withdrawal Requested:",
-                                      style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
-                                  Text("₹${reqAmt.toStringAsFixed(2)}",
-                                      style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  const Text("Platform Fee (15%):",
-                                      style: TextStyle(color: AppColors.danger, fontSize: 12)),
-                                  Text("-₹${fee.toStringAsFixed(2)}",
-                                      style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                ],
-                              ),
-                              Divider(color: AppColors.glassBorder, height: 14),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text("Net Amount You Will Receive:",
-                                      style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                  Text("₹${netReceived.toStringAsFixed(2)}",
-                                      style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 15)),
-                                ],
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 12),
-
-                    CustomTextField(
-                      controller: upiController,
-                      label: "UPI ID (Google Pay / PhonePe / Paytm)",
-                      hint: "e.g. username@upi",
-                      prefixIcon: Icons.qr_code_rounded,
-                    ),
-                    const SizedBox(height: 12),
-
-                    CustomTextField(
-                      controller: bankController,
-                      label: "Bank Account Details (Optional)",
-                      hint: "e.g. A/C: 123456789, IFSC: SBIN0001234",
-                      prefixIcon: Icons.account_balance_rounded,
-                      maxLines: 2,
-                    ),
-                    const SizedBox(height: 12),
-
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.3)),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.info_outline_rounded, color: AppColors.primaryLight, size: 16),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              "Amount will be deducted from your wallet immediately. If declined by admin, it will be 100% refunded to your wallet.",
-                              style: TextStyle(color: AppColors.textSecondary, fontSize: 10.5),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    PrimaryGradientButton(
-                      text: "Submit Withdrawal Request",
-                      icon: Icons.check_circle_rounded,
-                      isLoading: isSubmitting,
-                      onPressed: () async {
-                        final amt = double.tryParse(amountController.text.trim());
-                        final upi = upiController.text.trim();
-
-                        if (amt == null || amt <= 0) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text("Enter a valid amount")),
-                          );
-                          return;
-                        }
-
-                        if (amt > maxAmount) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text("Withdrawal amount exceeds balance"),
-                              backgroundColor: AppColors.danger,
-                            ),
-                          );
-                          return;
-                        }
-
-                        if (upi.isEmpty && bankController.text.trim().isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                                content: Text("Provide UPI ID or Bank Details")),
-                          );
-                          return;
-                        }
-
-                        final messenger = ScaffoldMessenger.of(context);
-                        final navigator = Navigator.of(ctx);
-                        final walletProv = context.read<WalletProvider>();
-                        final user = context.read<AuthProvider>().userModel;
-
-                        setModalState(() => isSubmitting = true);
-
-                        final ok = await walletProv.requestWithdrawal(
-                          userName: user.displayName,
-                          userEmail: user.email,
-                          amount: amt,
-                          upiId: upi,
-                          bankDetails: bankController.text.trim(),
-                        );
-
-                        if (ok && mounted) {
-                          navigator.pop();
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                  "Withdrawal request submitted! Admin will process payment."),
-                              backgroundColor: AppColors.primary,
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+      builder: (ctx) => _WithdrawSheet(
+        maxAmount: walletProvider.balance,
+        isParentMounted: () => mounted,
+      ),
     );
   }
 
@@ -890,6 +520,413 @@ class _QuickActionCard extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AddMoneySheet extends StatefulWidget {
+  final BuildContext parentContext;
+  final bool Function() isParentMounted;
+
+  const _AddMoneySheet({
+    required this.parentContext,
+    required this.isParentMounted,
+  });
+
+  @override
+  State<_AddMoneySheet> createState() => _AddMoneySheetState();
+}
+
+class _AddMoneySheetState extends State<_AddMoneySheet> {
+  final TextEditingController _amountController = TextEditingController(text: "100");
+  bool _isProcessing = false;
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        top: 20,
+        left: 20,
+        right: 20,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.glassBorder,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Icon(Icons.add_card_rounded,
+                  color: AppColors.primaryLight, size: 22),
+              SizedBox(width: 10),
+              Text(
+                "Add Money to Wallet",
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          CustomTextField(
+            controller: _amountController,
+            label: "Amount (₹)",
+            hint: "Enter amount to top up",
+            prefixIcon: Icons.currency_rupee_rounded,
+            keyboardType: TextInputType.number,
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [50, 100, 200, 500, 1000].map((amt) {
+              return GestureDetector(
+                onTap: () {
+                  setState(() {
+                    _amountController.text = amt.toString();
+                  });
+                },
+                child: Container(
+                  width: 58,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.cardBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.glassBorder),
+                  ),
+                  child: Text(
+                    "+₹$amt",
+                    style: TextStyle(
+                      color: AppColors.primaryLight,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 20),
+          PrimaryGradientButton(
+            text: "Proceed to Pay via Razorpay",
+            icon: Icons.payment_rounded,
+            isLoading: _isProcessing,
+            onPressed: () async {
+              final amt = double.tryParse(_amountController.text.trim());
+              if (amt == null || amt <= 0) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text("Enter a valid amount")),
+                );
+                return;
+              }
+
+              final walletProvider = context.read<WalletProvider>();
+              final user = context.read<AuthProvider>().userModel;
+
+              setState(() => _isProcessing = true);
+              final checkoutResult = await RazorpayService.processPayment(
+                amount: amt,
+                userEmail: user.email,
+                userName: user.displayName,
+                description: "Wallet Balance Top Up",
+                purpose: 'wallet_topup',
+              );
+
+              if (!mounted) return;
+              setState(() => _isProcessing = false);
+
+              if (checkoutResult.success) {
+                await walletProvider.topUpWallet(amt, "Razorpay Gateway");
+                if (mounted && context.mounted) {
+                  Navigator.of(context).pop();
+                }
+                if (widget.isParentMounted() && widget.parentContext.mounted) {
+                  InAppNotification.show(
+                    widget.parentContext,
+                    title: "Wallet Top-up Success! 💰",
+                    message: "₹${amt.toStringAsFixed(2)} added to your wallet balance!",
+                    type: NotificationType.success,
+                  );
+                }
+              } else if (checkoutResult.message != "Payment cancelled by user.") {
+                if (widget.isParentMounted() && widget.parentContext.mounted) {
+                  InAppNotification.show(
+                    widget.parentContext,
+                    title: "Top-up Failed",
+                    message: checkoutResult.message,
+                    type: NotificationType.error,
+                  );
+                }
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WithdrawSheet extends StatefulWidget {
+  final double maxAmount;
+  final bool Function() isParentMounted;
+
+  const _WithdrawSheet({
+    required this.maxAmount,
+    required this.isParentMounted,
+  });
+
+  @override
+  State<_WithdrawSheet> createState() => _WithdrawSheetState();
+}
+
+class _WithdrawSheetState extends State<_WithdrawSheet> {
+  final TextEditingController _amountController = TextEditingController();
+  final TextEditingController _upiController = TextEditingController();
+  final TextEditingController _bankController = TextEditingController();
+  bool _isSubmitting = false;
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    _upiController.dispose();
+    _bankController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxAmount = widget.maxAmount;
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        top: 20,
+        left: 20,
+        right: 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.glassBorder,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.send_rounded, color: Colors.amber, size: 22),
+                    SizedBox(width: 10),
+                    Text(
+                      "Request Withdrawal",
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  "Avail: ₹${maxAmount.toStringAsFixed(0)}",
+                  style: TextStyle(
+                      color: AppColors.successGreen,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            CustomTextField(
+              controller: _amountController,
+              label: "Withdrawal Amount (₹)",
+              hint: "Max ₹${maxAmount.toStringAsFixed(2)}",
+              prefixIcon: Icons.currency_rupee_rounded,
+              keyboardType: TextInputType.number,
+              onChanged: (val) => setState(() {}),
+            ),
+            const SizedBox(height: 10),
+            Builder(
+              builder: (_) {
+                final reqAmt = double.tryParse(_amountController.text.trim()) ?? 0.0;
+                final fee = reqAmt * 0.15;
+                final netReceived = reqAmt * 0.85;
+
+                return Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.glassBorder),
+                  ),
+                  child: Column(
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text("Withdrawal Requested:",
+                              style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                          Text("₹${reqAmt.toStringAsFixed(2)}",
+                              style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 12.5)),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text("Platform Fee (15%):",
+                              style: TextStyle(color: AppColors.danger, fontSize: 12)),
+                          Text("-₹${fee.toStringAsFixed(2)}",
+                              style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold, fontSize: 12.5)),
+                        ],
+                      ),
+                      Divider(color: AppColors.glassBorder, height: 14),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text("Net Amount You Will Receive:",
+                              style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 12.5)),
+                          Text("₹${netReceived.toStringAsFixed(2)}",
+                              style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 15)),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            CustomTextField(
+              controller: _upiController,
+              label: "UPI ID (Google Pay / PhonePe / Paytm)",
+              hint: "e.g. username@upi",
+              prefixIcon: Icons.qr_code_rounded,
+            ),
+            const SizedBox(height: 12),
+            CustomTextField(
+              controller: _bankController,
+              label: "Bank Account Details (Optional)",
+              hint: "e.g. A/C: 123456789, IFSC: SBIN0001234",
+              prefixIcon: Icons.account_balance_rounded,
+              maxLines: 2,
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.3)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline_rounded, color: AppColors.primaryLight, size: 16),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      "Amount will be deducted from your wallet immediately. If declined by admin, it will be 100% refunded to your wallet.",
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 10.5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            PrimaryGradientButton(
+              text: "Submit Withdrawal Request",
+              icon: Icons.check_circle_rounded,
+              isLoading: _isSubmitting,
+              onPressed: () async {
+                final amt = double.tryParse(_amountController.text.trim());
+                final upi = _upiController.text.trim();
+
+                if (amt == null || amt <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text("Enter a valid amount")),
+                  );
+                  return;
+                }
+
+                if (amt > maxAmount) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text("Withdrawal amount exceeds balance"),
+                      backgroundColor: AppColors.danger,
+                    ),
+                  );
+                  return;
+                }
+
+                if (upi.isEmpty && _bankController.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                        content: Text("Provide UPI ID or Bank Details")),
+                  );
+                  return;
+                }
+
+                final messenger = ScaffoldMessenger.of(context);
+                final navigator = Navigator.of(context);
+                final walletProv = context.read<WalletProvider>();
+                final user = context.read<AuthProvider>().userModel;
+
+                setState(() => _isSubmitting = true);
+
+                final ok = await walletProv.requestWithdrawal(
+                  userName: user.displayName,
+                  userEmail: user.email,
+                  amount: amt,
+                  upiId: upi,
+                  bankDetails: _bankController.text.trim(),
+                );
+
+                if (!mounted) return;
+                setState(() => _isSubmitting = false);
+
+                if (ok && widget.isParentMounted()) {
+                  navigator.pop();
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                          "Withdrawal request submitted! Admin will process payment."),
+                      backgroundColor: AppColors.primary,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              },
             ),
           ],
         ),

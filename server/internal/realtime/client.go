@@ -1,10 +1,16 @@
 package realtime
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log"
 	"net"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -72,10 +78,8 @@ func (c *Client) ReadPump() {
 			continue
 		}
 
-		// Ensure senderId matches authenticated connection
-		if wsMsg.SenderID == "" {
-			wsMsg.SenderID = c.UserID
-		}
+		// Always enforce senderId from the authenticated WebSocket connection
+		wsMsg.SenderID = c.UserID
 		if wsMsg.Timestamp == 0 {
 			wsMsg.Timestamp = time.Now().UnixMilli()
 		}
@@ -151,13 +155,86 @@ func (c *Client) Close() {
 	c.Conn.Close()
 }
 
-// ServeWs handles websocket requests from the peer.
+type jwtClaims struct {
+	UID   string `json:"uid"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
+	Exp   int64  `json:"exp"`
+}
+
+func verifyWorkerJWT(token, secret string) (*jwtClaims, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return nil, errors.New("invalid JWT format")
+	}
+
+	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return nil, errors.New("invalid JWT header")
+	}
+	var hdr struct {
+		Alg string `json:"alg"`
+	}
+	if err := json.Unmarshal(headerBytes, &hdr); err != nil || hdr.Alg != "HS256" {
+		return nil, errors.New("unsupported JWT alg")
+	}
+
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(parts[0] + "." + parts[1]))
+	expectedSig := mac.Sum(nil)
+
+	providedSig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil || !hmac.Equal(expectedSig, providedSig) {
+		return nil, errors.New("invalid JWT signature")
+	}
+
+	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return nil, errors.New("invalid JWT payload")
+	}
+	var claims jwtClaims
+	if err := json.Unmarshal(payloadBytes, &claims); err != nil {
+		return nil, errors.New("malformed JWT claims")
+	}
+	if claims.Exp > 0 && time.Now().Unix() > claims.Exp {
+		return nil, errors.New("JWT expired")
+	}
+	if strings.TrimSpace(claims.UID) == "" {
+		return nil, errors.New("JWT missing uid claim")
+	}
+	return &claims, nil
+}
+
+// ServeWs handles authenticated websocket requests from the peer.
 func ServeWs(hub *Hub, w http.ResponseWriter, r *http.Request) {
-	userId := r.URL.Query().Get("userId")
-	userName := r.URL.Query().Get("userName")
-	if userId == "" {
-		http.Error(w, "userId query parameter required", http.StatusBadRequest)
+	jwtSecret := strings.TrimSpace(os.Getenv("JWT_SECRET"))
+	if jwtSecret == "" {
+		http.Error(w, "Server misconfigured: JWT_SECRET not set", http.StatusInternalServerError)
 		return
+	}
+
+	token := strings.TrimSpace(r.URL.Query().Get("token"))
+	if token == "" {
+		authHeader := r.Header.Get("Authorization")
+		if strings.HasPrefix(authHeader, "Bearer ") {
+			token = strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+		}
+	}
+	if token == "" {
+		http.Error(w, "Unauthorized: JWT token required", http.StatusUnauthorized)
+		return
+	}
+
+	claims, err := verifyWorkerJWT(token, jwtSecret)
+	if err != nil {
+		http.Error(w, "Unauthorized: "+err.Error(), http.StatusUnauthorized)
+		return
+	}
+
+	userId := claims.UID
+	userName := strings.TrimSpace(claims.Name)
+	if userName == "" {
+		userName = strings.TrimSpace(r.URL.Query().Get("userName"))
 	}
 	if userName == "" {
 		userName = "User"

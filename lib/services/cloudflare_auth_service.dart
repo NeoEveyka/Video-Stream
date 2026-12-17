@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user_model.dart';
@@ -13,6 +14,7 @@ class CloudflareAuthService {
 
   static const String _keyToken = 'cf_auth_token';
   static const String _keyUserData = 'cf_auth_user_data';
+  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
 
   UserModel? _currentUser;
   String? _jwtToken;
@@ -28,12 +30,48 @@ class CloudflareAuthService {
         if (_jwtToken != null) 'Authorization': 'Bearer $_jwtToken',
       };
 
-  /// Initialize and restore stored session from SharedPreferences
+  static bool _isJwtExpired(String? token) {
+    if (token == null || token.isEmpty) return true;
+    final parts = token.split('.');
+    if (parts.length != 3) return true;
+    try {
+      final normalized = base64Url.normalize(parts[1]);
+      final payloadJson = utf8.decode(base64Url.decode(normalized));
+      final payload = jsonDecode(payloadJson) as Map<String, dynamic>;
+      final exp = payload['exp'];
+      if (exp is num) {
+        final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        return exp.toInt() <= nowSeconds;
+      }
+      return false;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Initialize and restore stored session from FlutterSecureStorage (with SharedPreferences migration)
   Future<UserModel?> restoreSession() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
-      _jwtToken = prefs.getString(_keyToken);
+
+      String? token = await _secureStorage.read(key: _keyToken);
+      final legacyToken = prefs.getString(_keyToken);
+      if ((token == null || token.isEmpty) && legacyToken != null && legacyToken.isNotEmpty) {
+        token = legacyToken;
+        await _secureStorage.write(key: _keyToken, value: token);
+      }
+      if (legacyToken != null) {
+        await prefs.remove(_keyToken);
+      }
+
+      if (_isJwtExpired(token)) {
+        debugPrint("⚠️ Stored Cloudflare JWT is missing or expired; clearing session.");
+        await signOut();
+        return null;
+      }
+
+      _jwtToken = token;
       final rawUser = prefs.getString(_keyUserData);
 
       if (rawUser != null && rawUser.isNotEmpty) {
@@ -326,6 +364,7 @@ class CloudflareAuthService {
   Future<void> signOut() async {
     _currentUser = null;
     _jwtToken = null;
+    await _secureStorage.delete(key: _keyToken);
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyToken);
     await prefs.remove(_keyUserData);
@@ -333,8 +372,11 @@ class CloudflareAuthService {
 
   Future<void> _saveSession() async {
     if (_currentUser == null) return;
+    if (_jwtToken != null) {
+      await _secureStorage.write(key: _keyToken, value: _jwtToken!);
+    }
     final prefs = await SharedPreferences.getInstance();
-    if (_jwtToken != null) await prefs.setString(_keyToken, _jwtToken!);
+    await prefs.remove(_keyToken);
     await prefs.setString(
       _keyUserData,
       jsonEncode({

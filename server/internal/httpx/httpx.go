@@ -8,7 +8,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -34,6 +37,9 @@ var (
 
 	// StreamingClient is dedicated to unbounded, zero-timeout high-bandwidth video chunk and segment streaming
 	StreamingClient *Client
+
+	// SafeStreamingClient enforces dial-time SSRF protection and redirect validation for user-controlled proxy requests
+	SafeStreamingClient *Client
 )
 
 // dnsCacheEntry holds cached IP addresses and expiration
@@ -92,6 +98,73 @@ func init() {
 		ConnectTimeout:      5 * time.Second,
 		RequestTimeout:      -1, // -1 = unbounded (0 timeout) for continuous video streaming
 	})
+
+	SafeStreamingClient = NewClient(ClientConfig{
+		MaxIdleConns:        5000,
+		MaxIdleConnsPerHost: 1000,
+		IdleConnTimeout:     300 * time.Second,
+		ConnectTimeout:      5 * time.Second,
+		RequestTimeout:      -1,
+		BlockPrivateIPs:     true,
+	})
+}
+
+// IsBlockedIP reports whether ip belongs to loopback, private, link-local, CGNAT, multicast, or unspecified ranges.
+func IsBlockedIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		if ip4.IsLoopback() || ip4.IsPrivate() || ip4.IsLinkLocalUnicast() || ip4.IsLinkLocalMulticast() || ip4.IsMulticast() || ip4.IsUnspecified() {
+			return true
+		}
+		if ip4[0] == 0 {
+			return true
+		}
+		if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+			return true // 100.64.0.0/10 CGNAT
+		}
+		if ip4[0] == 192 && ip4[1] == 0 && ip4[2] == 0 {
+			return true // 192.0.0.0/24
+		}
+		if ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19) {
+			return true // 198.18.0.0/15
+		}
+		return false
+	}
+	// IPv6
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	// fc00::/7 (Unique Local) and fe80::/10 (Link-Local)
+	if len(ip) == net.IPv6len {
+		if (ip[0] & 0xfe) == 0xfc {
+			return true
+		}
+		if ip[0] == 0xfe && (ip[1]&0xc0) == 0x80 {
+			return true
+		}
+	}
+	return false
+}
+
+// IsBlockedTargetURL performs static URL/host checks before dialing.
+func IsBlockedTargetURL(target string) bool {
+	parsed, err := url.Parse(target)
+	if err != nil {
+		return true
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return true
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if host == "" || host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1" || host == "::" || host == "169.254.169.254" || host == "metadata.google.internal" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return IsBlockedIP(ip)
+	}
+	return false
 }
 
 // ClientConfig holds network transport tuning knobs
@@ -101,6 +174,7 @@ type ClientConfig struct {
 	IdleConnTimeout     time.Duration
 	ConnectTimeout      time.Duration
 	RequestTimeout      time.Duration
+	BlockPrivateIPs     bool
 }
 
 // Client wraps an optimized http.Client with DNS caching, racing, and zero-copy streaming
@@ -136,14 +210,36 @@ func NewClient(cfg ClientConfig) *Client {
 		DualStack: true,
 	}
 
+	if cfg.BlockPrivateIPs {
+		dialer.Control = func(network, address string, c syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return errors.New("blocked invalid dial address")
+			}
+			// Strip optional IPv6 zone
+			if zoneIdx := strings.IndexByte(host, '%'); zoneIdx != -1 {
+				host = host[:zoneIdx]
+			}
+			ip := net.ParseIP(host)
+			if IsBlockedIP(ip) {
+				return fmt.Errorf("ssrf blocked: dialing private/internal IP %s is forbidden", host)
+			}
+			return nil
+		}
+	}
+
 	// Custom cached DialContext with Happy Eyeballs fallback
 	cachedDialContext := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, port, splitErr := net.SplitHostPort(addr)
 		if splitErr == nil {
 			if ip := net.ParseIP(host); ip == nil {
 				if ips, err := globalDNS.lookup(ctx, host); err == nil && len(ips) > 0 {
-					// Try first cached IP
 					for _, ipStr := range ips {
+						if cfg.BlockPrivateIPs {
+							if parsedIP := net.ParseIP(ipStr); IsBlockedIP(parsedIP) {
+								return nil, fmt.Errorf("ssrf blocked: resolved private/internal IP %s for host %s", ipStr, host)
+							}
+						}
 						target := net.JoinHostPort(ipStr, port)
 						conn, dialErr := dialer.DialContext(ctx, network, target)
 						if dialErr == nil {
@@ -170,17 +266,29 @@ func NewClient(cfg ClientConfig) *Client {
 		DisableCompression:    false,
 		ForceAttemptHTTP2:     true,
 		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: true, // Required for certain edge mirrors and CDN proxies
 			ClientSessionCache: tls.NewLRUClientSessionCache(2000),
 		},
 	}
 
+	httpClient := &http.Client{
+		Transport: transport,
+		Timeout:   timeout,
+	}
+	if cfg.BlockPrivateIPs {
+		httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("stopped after 5 redirects")
+			}
+			if IsBlockedTargetURL(req.URL.String()) {
+				return errors.New("ssrf blocked: redirect target is forbidden")
+			}
+			return nil
+		}
+	}
+
 	return &Client{
-		httpClient: &http.Client{
-			Transport: transport,
-			Timeout:   timeout,
-		},
-		transport: transport,
+		httpClient: httpClient,
+		transport:  transport,
 	}
 }
 

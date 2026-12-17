@@ -702,9 +702,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         _currentLink = newLink;
         _lastKnownPosition = Duration.zero;
         _selectedQuality = chosenQuality.quality;
-        _hasAutoSwitchedLowQuality = false;
-        _bufferingEventCount = 0;
-        _isRecoveringHdStream = false;
+        _resetSeekAndRecoveryState();
         _isAutoNextPending = false;
         _parsedQualities.clear();
         _syncHdQualitiesToRegistry();
@@ -1835,26 +1833,222 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     return content;
   }
 
+  void _resetSeekAndRecoveryState({bool resetUserSeekTimestamp = true}) {
+    _bufferingEventCount = 0;
+    _lastBufferingEventTime = null;
+    _hasAutoSwitchedLowQuality = false;
+    _isRecoveringHdStream = false;
+    _wasBuffering = false;
+    _isSeeking = false;
+    _seekSoftRecoveryAttempted = false;
+    _isReopeningStalledStream = false;
+    _seekTargetPosition = null;
+    _seekAnchorPosition = null;
+    if (resetUserSeekTimestamp) {
+      _lastUserSeekAt = null;
+    }
+    _bufferingStallTimer?.cancel();
+    _bufferingStallTimer = null;
+    _seekStallWatchdog?.cancel();
+    _seekStallWatchdog = null;
+    _doubleTapSeekDebounceTimer?.cancel();
+    _doubleTapSeekDebounceTimer = null;
+  }
+
+  void _cancelSeekStallWatchdog() {
+    _seekStallWatchdog?.cancel();
+    _seekStallWatchdog = null;
+    _seekTargetPosition = null;
+    _seekAnchorPosition = null;
+    _seekSoftRecoveryAttempted = false;
+    _isSeeking = false;
+  }
+
+  void _startSeekStallWatchdog(
+    VideoPlayerController controller,
+    Duration target,
+  ) {
+    _seekStallWatchdog?.cancel();
+    _seekStallWatchdog = Timer(const Duration(seconds: 5), () async {
+      if (!mounted ||
+          _isDisposed ||
+          _userPaused ||
+          _videoPlayerController != controller ||
+          _isReopeningStalledStream) {
+        return;
+      }
+      final player = AppMediaKitVideoPlayer.getPlayer(controller);
+      if (player == null) return;
+
+      final currentPos = player.state.position;
+      final anchor = _seekAnchorPosition;
+      final bool hasAdvanced =
+          !player.state.buffering &&
+          player.state.playing &&
+          anchor != null &&
+          currentPos > anchor + const Duration(milliseconds: 350);
+
+      if (hasAdvanced) {
+        _cancelSeekStallWatchdog();
+        return;
+      }
+
+      if (!_seekSoftRecoveryAttempted) {
+        // Stage 1: clean soft recovery (re-seek & resume play)
+        _seekSoftRecoveryAttempted = true;
+        _seekAnchorPosition = currentPos;
+        _lastUserSeekAt = DateTime.now();
+        try {
+          await AppMediaKitVideoPlayer.seek(controller, target);
+          if (mounted &&
+              !_isDisposed &&
+              !_userPaused &&
+              _videoPlayerController == controller &&
+              !player.state.playing) {
+            await player.play();
+          }
+        } catch (_) {}
+
+        if (mounted &&
+            !_isDisposed &&
+            !_userPaused &&
+            _videoPlayerController == controller) {
+          _startSeekStallWatchdog(controller, target);
+        }
+      } else {
+        // Stage 2: still stalled after another 5s -> cleanly reopen stream at target
+        await _recoverStalledSeekByReopening(target);
+      }
+    });
+  }
+
+  Future<void> _recoverStalledSeekByReopening(Duration target) async {
+    if (_isReopeningStalledStream || _isDisposed || !mounted || _userPaused) {
+      return;
+    }
+    final reopenUrl =
+        _activePlayingDirectUrl ??
+        _currentLink.extractedMp4Url ??
+        _currentLink.originalUrl;
+    if (reopenUrl.isEmpty) return;
+
+    _isReopeningStalledStream = true;
+    _cancelSeekStallWatchdog();
+    _bufferingStallTimer?.cancel();
+
+    final savedAudioTrackName = _selectedAudioTrack;
+    final currentMpvPlayer = AppMediaKitVideoPlayer.getPlayer(
+      _videoPlayerController,
+    );
+    final savedMpvAudioTrack = currentMpvPlayer?.state.track.audio;
+    final savedSubtitleLabel = _selectedSubtitle;
+    final savedSubtitleUrl = _parsedSubtitles[_selectedSubtitle];
+    final savedSubtitleCues = List<_SubtitleCue>.from(_loadedSubtitleCues);
+    final savedMpvSubtitleTrack = currentMpvPlayer?.state.track.subtitle;
+
+    try {
+      _showInPlayerToast(
+        "⚡ Reconnecting stream at ${_formatDuration(target)}...",
+        duration: const Duration(seconds: 2),
+      );
+      _skipAutoAudioOnNextOpen = savedAudioTrackName != "Auto / Default";
+      _prepareForControllerSwitch();
+      final ok = await _tryPlay(reopenUrl, startAtPosition: target);
+      if (!ok || !mounted || _isDisposed) return;
+
+      if (savedSubtitleLabel != 'Off') {
+        _selectedSubtitle = savedSubtitleLabel;
+        if (savedSubtitleCues.isNotEmpty) {
+          _loadedSubtitleCues = savedSubtitleCues;
+          _lastActiveCue = null;
+        } else if (savedSubtitleUrl != null && savedSubtitleUrl.isNotEmpty) {
+          unawaited(_loadSubtitleTrack(savedSubtitleLabel, savedSubtitleUrl));
+        }
+      }
+
+      final newMpvPlayer = AppMediaKitVideoPlayer.getPlayer(
+        _videoPlayerController,
+      );
+      if (newMpvPlayer != null) {
+        if (savedMpvSubtitleTrack != null &&
+            savedMpvSubtitleTrack.id != 'auto' &&
+            savedMpvSubtitleTrack.id != 'no') {
+          unawaited(newMpvPlayer.setSubtitleTrack(savedMpvSubtitleTrack));
+        }
+        if (savedAudioTrackName != "Auto / Default") {
+          _selectedAudioTrack = savedAudioTrackName;
+          if (savedMpvAudioTrack != null &&
+              savedMpvAudioTrack.id != 'auto' &&
+              savedMpvAudioTrack.id != 'no') {
+            unawaited(newMpvPlayer.setAudioTrack(savedMpvAudioTrack));
+          } else {
+            final matchedAudio = _parsedAudioTracks
+                .where((t) => t.displayName == savedAudioTrackName)
+                .firstOrNull;
+            if (matchedAudio != null) {
+              _selectedAudioTrack = "Auto / Default";
+              unawaited(_changeAudioTrack(matchedAudio));
+            }
+          }
+        }
+      }
+
+      _resetSeekAndRecoveryState(resetUserSeekTimestamp: false);
+    } catch (e) {
+      debugPrint("Seek stall reopen recovery error: $e");
+    } finally {
+      _skipAutoAudioOnNextOpen = false;
+      _isReopeningStalledStream = false;
+    }
+  }
+
   void _safeSeekTo(Duration target, [Duration? knownDuration]) {
     if (_showResumePrompt) {
       _dismissResumePrompt();
     }
     final controller = _videoPlayerController;
     if (controller == null) return;
+    _lastUserSeekAt = DateTime.now();
+
     final dur =
         knownDuration ?? _effectiveTotalDuration ?? controller.value.duration;
-    final clamped = target < Duration.zero
+    var clamped = target < Duration.zero
         ? Duration.zero
         : (dur > Duration.zero && target > dur ? dur : target);
+    if (dur > const Duration(seconds: 1) &&
+        clamped >= dur - const Duration(milliseconds: 300)) {
+      clamped = dur - const Duration(milliseconds: 300);
+    }
+
     if (dur > Duration.zero && controller.value.duration <= Duration.zero) {
       try {
         controller.value = controller.value.copyWith(duration: dur);
       } catch (_) {}
     }
-    try {
-      controller.value = controller.value.copyWith(position: clamped);
-    } catch (_) {}
-    AppMediaKitVideoPlayer.seek(controller, clamped);
+    // Never optimistically set position >= duration or near EOF during seek
+    if (dur <= Duration.zero ||
+        clamped < dur - const Duration(milliseconds: 700)) {
+      try {
+        controller.value = controller.value.copyWith(position: clamped);
+      } catch (_) {}
+    }
+
+    _isSeeking = true;
+    _seekTargetPosition = clamped;
+    _seekAnchorPosition = null;
+    _seekSoftRecoveryAttempted = false;
+    _startSeekStallWatchdog(controller, clamped);
+
+    AppMediaKitVideoPlayer.seek(controller, clamped).whenComplete(() {
+      if (!mounted || _isDisposed || _videoPlayerController != controller) {
+        return;
+      }
+      final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
+      if (livePos != null && _seekTargetPosition == clamped) {
+        _seekAnchorPosition ??= livePos;
+      }
+      _isSeeking = false;
+    });
   }
 
   void _onDoubleTapDown(TapDownDetails details, double screenWidth) {
@@ -1924,6 +2118,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final controller = _videoPlayerController;
     if (controller == null || !controller.value.isInitialized) return;
 
+    _lastUserSeekAt = DateTime.now();
     final duration = _effectiveTotalDuration ?? controller.value.duration;
     final isSessionActive =
         _doubleTapTimer?.isActive == true && _doubleTapBasePosition != null;
@@ -1952,12 +2147,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _doubleTapBasePosition! +
           Duration(seconds: _doubleTapAccumulatedSeconds);
       final clamped = target < Duration.zero ? Duration.zero : target;
-      try {
-        controller.value = controller.value.copyWith(position: clamped);
-      } catch (_) {}
+      if (duration <= Duration.zero ||
+          clamped < duration - const Duration(milliseconds: 700)) {
+        try {
+          controller.value = controller.value.copyWith(position: clamped);
+        } catch (_) {}
+      }
       _doubleTapSeekDebounceTimer?.cancel();
       _doubleTapSeekDebounceTimer = Timer(
-        const Duration(milliseconds: 160),
+        const Duration(milliseconds: 220),
         () {
           if (mounted && _videoPlayerController == controller) {
             _safeSeekTo(clamped, duration);
@@ -1989,12 +2187,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       : duration)
                 : target)
           : target;
-      try {
-        controller.value = controller.value.copyWith(position: clamped);
-      } catch (_) {}
+      if (duration <= Duration.zero ||
+          clamped < duration - const Duration(milliseconds: 700)) {
+        try {
+          controller.value = controller.value.copyWith(position: clamped);
+        } catch (_) {}
+      }
       _doubleTapSeekDebounceTimer?.cancel();
       _doubleTapSeekDebounceTimer = Timer(
-        const Duration(milliseconds: 160),
+        const Duration(milliseconds: 220),
         () {
           if (mounted && _videoPlayerController == controller) {
             _safeSeekTo(clamped, duration);
@@ -2594,8 +2795,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   void _stopAndDisposeImmediately() {
     _playerToastTimer?.cancel();
-    _bufferingStallTimer?.cancel();
-    _doubleTapSeekDebounceTimer?.cancel();
+    _resetSeekAndRecoveryState();
     _ambientSampleTimer?.cancel();
     _resumePromptTimer?.cancel();
     _saveCurrentWatchPosition();
@@ -2675,6 +2875,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   void _disposeControllers() {
     _cancelCountdown();
+    _cancelSeekStallWatchdog();
+    _bufferingStallTimer?.cancel();
+    _bufferingStallTimer = null;
+    _doubleTapSeekDebounceTimer?.cancel();
+    _doubleTapSeekDebounceTimer = null;
     _pausePlayerImmediately();
     _mpvTracksSubscription?.cancel();
     _mpvTracksSubscription = null;
@@ -3034,6 +3239,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _hasAutoSwitchedLowQuality = false;
   bool _isRecoveringHdStream = false;
   Timer? _bufferingStallTimer;
+  DateTime? _lastUserSeekAt;
+  bool _isSeeking = false;
+  Duration? _seekTargetPosition;
+  Duration? _seekAnchorPosition;
+  Timer? _seekStallWatchdog;
+  bool _seekSoftRecoveryAttempted = false;
+  bool _isReopeningStalledStream = false;
+  bool _skipAutoAudioOnNextOpen = false;
 
   void _onVideoUpdate() {
     if (_videoPlayerController == null || !mounted) return;
@@ -3174,7 +3387,31 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final pos = (livePos != null && livePos > Duration.zero)
         ? livePos
         : value.position;
+
+    if (_seekTargetPosition != null) {
+      if (_userPaused || value.hasError || value.isCompleted) {
+        _cancelSeekStallWatchdog();
+      } else if ((_seekTargetPosition! - pos).abs() <=
+          const Duration(seconds: 15)) {
+        if (_seekAnchorPosition == null) {
+          _seekAnchorPosition = pos;
+        } else if (!value.isBuffering &&
+            pos > _seekAnchorPosition! + const Duration(milliseconds: 350)) {
+          if (_seekSoftRecoveryAttempted) {
+            _bufferingEventCount = 0;
+            _hasAutoSwitchedLowQuality = false;
+          }
+          _cancelSeekStallWatchdog();
+        }
+      }
+    }
+
+    final bool recentlySought =
+        _isSeeking ||
+        (_lastUserSeekAt != null &&
+            DateTime.now().difference(_lastUserSeekAt!).inMilliseconds <= 1500);
     final bool isNearEnd =
+        !recentlySought &&
         value.isInitialized &&
         (value.isCompleted ||
             (effectiveDur > Duration.zero &&
@@ -3207,15 +3444,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (!_wasBuffering) {
         _wasBuffering = true;
         _handleLowNetworkBuffering();
-        _bufferingStallTimer?.cancel();
-        _bufferingStallTimer = Timer(const Duration(seconds: 7), () {
-          if (mounted &&
-              _wasBuffering &&
-              !_userPaused &&
-              !_hasAutoSwitchedLowQuality) {
-            _recoverHdStreamFromBuffering();
-          }
-        });
+        final bool withinSeekGrace =
+            _seekStallWatchdog?.isActive == true ||
+            (_lastUserSeekAt != null &&
+                DateTime.now().difference(_lastUserSeekAt!).inSeconds < 4);
+        if (!withinSeekGrace) {
+          _bufferingStallTimer?.cancel();
+          _bufferingStallTimer = Timer(const Duration(seconds: 7), () {
+            if (mounted &&
+                _wasBuffering &&
+                !_userPaused &&
+                !_hasAutoSwitchedLowQuality) {
+              _recoverHdStreamFromBuffering();
+            }
+          });
+        }
       }
     } else if (!value.isBuffering) {
       _bufferingStallTimer?.cancel();
@@ -3224,6 +3467,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   void _handleLowNetworkBuffering() {
     final now = DateTime.now();
+    // Never treat post-seek buffering within 4 seconds of a user seek as low-network stall
+    if (_lastUserSeekAt != null &&
+        now.difference(_lastUserSeekAt!).inSeconds < 4) {
+      return;
+    }
     if (_lastBufferingEventTime == null ||
         now.difference(_lastBufferingEventTime!).inSeconds > 30) {
       _bufferingEventCount = 1;
@@ -3331,7 +3579,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           duration: const Duration(seconds: 3),
         );
         _healLinkWithWorkingUrl(nextStreamUrl);
-        await _tryPlay(nextStreamUrl, startAtPosition: resumePos);
+        final recovered = await _tryPlay(
+          nextStreamUrl,
+          startAtPosition: resumePos,
+        );
+        if (recovered && mounted) {
+          _resetSeekAndRecoveryState();
+        }
       } else if (mounted) {
         _showInPlayerToast(
           "⚡ Network buffer optimization active (Smoothing stream)",
@@ -4475,6 +4729,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       onQualityPressed: _parsedQualities.isNotEmpty
           ? () => _showQualitySelector(context)
           : null,
+      onSeekRequested: (target, totalDur) => _safeSeekTo(target, totalDur),
       onPipPressed: () async {
         final ok = await PipService.enterPip();
         if (!ok) {
@@ -5472,6 +5727,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   Future<void> _initializePlayer() async {
     if (!mounted) return;
+    _resetSeekAndRecoveryState();
     _ambientSampleTimer?.cancel();
     _resumePromptTimer?.cancel();
     _resumePromptTimer = null;
@@ -11322,6 +11578,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // Auto-apply Default Audio Language setting if matching track exists (FrameXTV prioritizes Hindi)
+    if (_skipAutoAudioOnNextOpen) {
+      _skipAutoAudioOnNextOpen = false;
+      return;
+    }
     if (mounted && _parsedAudioTracks.isNotEmpty) {
       if (_isFrameXTVMedia) {
         final hindiTrack = _parsedAudioTracks.where((t) {
@@ -19513,6 +19773,7 @@ class AppChewieControls extends StatefulWidget {
   final VoidCallback? onQualityPressed;
   final VoidCallback? onPipPressed;
   final VoidCallback? onUserInteraction;
+  final void Function(Duration target, Duration totalDuration)? onSeekRequested;
 
   const AppChewieControls({
     super.key,
@@ -19534,6 +19795,7 @@ class AppChewieControls extends StatefulWidget {
     this.onQualityPressed,
     this.onPipPressed,
     this.onUserInteraction,
+    this.onSeekRequested,
   });
 
   @override
@@ -19641,6 +19903,10 @@ class _AppChewieControlsState extends State<AppChewieControls>
     Duration target,
     Duration totalDur,
   ) {
+    if (widget.onSeekRequested != null) {
+      widget.onSeekRequested!(target, totalDur);
+      return;
+    }
     if (totalDur > Duration.zero &&
         controller.value.duration <= Duration.zero) {
       try {
@@ -19648,9 +19914,6 @@ class _AppChewieControlsState extends State<AppChewieControls>
       } catch (_) {}
     }
     AppMediaKitVideoPlayer.seek(controller, target);
-    try {
-      controller.seekTo(target);
-    } catch (_) {}
   }
 
   String _formatTime(Duration d) {

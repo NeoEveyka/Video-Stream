@@ -9,11 +9,12 @@ const CFWorkerHost = "https://cnevoz.surify.online"
 const CFWorkerProxyBase = "https://cnevoz.surify.online/proxy?url="
 
 type Config struct {
-	Port         string
-	TeraboxNDUS  string
+	Port               string
+	TeraboxNDUS        string
 	WorkerProxy        string
 	AllowedOrigin      string
 	TelegramBackendURL string
+	TelegramSecret     string
 }
 
 func LoadConfig() *Config {
@@ -38,5 +39,6 @@ func LoadConfig() *Config {
 		WorkerProxy:        os.Getenv("WORKER_PROXY"),
 		AllowedOrigin:      allowedOrigin,
 		TelegramBackendURL: tgStreamerURL,
+		TelegramSecret:     os.Getenv("TG_STREAMER_SECRET"),
 	}
 }

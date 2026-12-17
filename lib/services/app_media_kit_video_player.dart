@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -257,6 +257,8 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   final _streamControllers = HashMap<int, StreamController<VideoEvent>>();
   final _streamSubscriptions = HashMap<int, List<StreamSubscription>>();
   final _fallbackTimers = HashMap<int, Timer?>();
+  final _inFlightSeeks = HashMap<int, Future<void>>();
+  final _pendingSeekTargets = HashMap<int, Duration>();
   static final Map<int, Duration> _liveDurations = HashMap<int, Duration>();
 
   /// Returns the live stream duration for a given texture/player id, if resolved.
@@ -294,21 +296,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     dynamic idOrController,
     Duration position,
   ) async {
-    final player = getPlayer(idOrController);
-    if (player == null) return;
-
-    try {
-      final dynamic plat = player.platform;
-      if (plat != null && plat.disposed != true) {
-        final seconds = (position.inMilliseconds / 1000).toStringAsFixed(3);
-        await plat.command(['seek', seconds, 'absolute+keyframes']);
-        return;
-      }
-    } catch (_) {}
-
-    try {
-      await player.seek(position);
-    } catch (_) {}
+    return seek(idOrController, position);
   }
 
   /// Captures the currently decoded video frame as JPEG bytes for real-time timeline scrubbing previews.
@@ -325,33 +313,81 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   static final Map<int, int> _lastSeekTimestamp = HashMap<int, int>();
   static final Map<int, int> _lastSeekTargetMs = HashMap<int, int>();
 
-  /// Directly seeks the underlying MPV player with instant keyframe jumping and duplicate de-bouncing.
+  /// Directly seeks the underlying MPV player through the serialized per-player seek queue.
   static Future<void> seek(dynamic idOrController, Duration position) async {
     final player = getPlayer(idOrController);
     if (player == null) return;
+    return instance._enqueueSeek(player.hashCode, player, position);
+  }
 
-    final id = player.hashCode;
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final targetMs = position.inMilliseconds;
+  /// Serializes seeks per [textureId] so at most one seek is in flight at a time,
+  /// coalescing rapid double-taps/scrubs to the latest target and keeping MPV state in sync.
+  Future<void> _enqueueSeek(
+    int textureId,
+    Player player,
+    Duration position,
+  ) {
+    return enqueueSeekSerialized(
+      textureId,
+      position,
+      hasActivePlayer: () => _players.containsKey(textureId),
+      executeSeek: (target) => player.seek(target),
+    );
+  }
 
-    // Deduplicate identical seeks to same millisecond within 60ms to prevent duplicate demuxer resets
-    if (_lastSeekTargetMs[id] == targetMs &&
-        (nowMs - (_lastSeekTimestamp[id] ?? 0)) < 60) {
-      return;
+  /// Runs the per-[textureId] serialized, coalescing seek queue with a custom [executeSeek] callback.
+  @visibleForTesting
+  Future<void> enqueueSeekSerialized(
+    int textureId,
+    Duration position, {
+    required bool Function() hasActivePlayer,
+    required Future<void> Function(Duration target) executeSeek,
+  }) {
+    final clamped = position < Duration.zero ? Duration.zero : position;
+    final inFlight = _inFlightSeeks[textureId];
+    if (inFlight != null) {
+      _pendingSeekTargets[textureId] = clamped;
+      return inFlight;
     }
-    _lastSeekTimestamp[id] = nowMs;
-    _lastSeekTargetMs[id] = targetMs;
 
-    try {
-      final dynamic plat = player.platform;
-      if (plat != null && plat.disposed != true) {
-        final seconds = (targetMs / 1000).toStringAsFixed(3);
-        await plat.command(['seek', seconds, 'absolute+keyframes']);
-        return;
+    final completer = Completer<void>();
+    _inFlightSeeks[textureId] = completer.future;
+
+    Future<void> drainQueue() async {
+      Duration? nextTarget = clamped;
+      try {
+        while (nextTarget != null) {
+          if (!hasActivePlayer()) break;
+          final target = nextTarget;
+          _pendingSeekTargets.remove(textureId);
+
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          final targetMs = target.inMilliseconds;
+          final isDuplicate =
+              _lastSeekTargetMs[textureId] == targetMs &&
+              (nowMs - (_lastSeekTimestamp[textureId] ?? 0)) < 60;
+
+          if (!isDuplicate) {
+            _lastSeekTimestamp[textureId] = nowMs;
+            _lastSeekTargetMs[textureId] = targetMs;
+            try {
+              await executeSeek(target);
+            } catch (_) {}
+          }
+
+          nextTarget = _pendingSeekTargets.remove(textureId);
+        }
+      } finally {
+        _inFlightSeeks.remove(textureId);
+        _pendingSeekTargets.remove(textureId);
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
       }
-    } catch (_) {}
+    }
 
-    return player.seek(position);
+    unawaited(drainQueue());
+    return completer.future;
   }
 
   /// Registers this class as the default instance of [VideoPlayerPlatform].
@@ -435,6 +471,8 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       t?.cancel();
     }
     _fallbackTimers.clear();
+    _inFlightSeeks.clear();
+    _pendingSeekTargets.clear();
     _players.clear();
     _videoControllers.clear();
     _streamControllers.clear();
@@ -445,6 +483,8 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   @override
   Future<void> dispose(int textureId) async {
     _liveDurations.remove(textureId);
+    _inFlightSeeks.remove(textureId);
+    _pendingSeekTargets.remove(textureId);
     await _players[textureId]?.dispose();
 
     await _streamControllers[textureId]?.close();
@@ -469,7 +509,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     final player = Player(
       configuration: const PlayerConfiguration(
         pitch: true,
-        bufferSize: 64 * 1024 * 1024,
+        bufferSize: 32 * 1024 * 1024,
       ),
     );
 
@@ -530,51 +570,44 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
 
     // âš¡ High-performance seeking & demuxer caching options for network video streams
     try {
-      final dynamic plat = player.platform;
-      if (plat != null) {
-        await plat.setProperty('force-seekable', 'yes');
-        await plat.setProperty('demuxer-seekable-cache', 'yes');
-        await plat.setProperty('hr-seek', 'no');
-        await plat.setProperty('hr-seek-framedrop', 'yes');
-        await plat.setProperty('cache', 'yes');
-        await plat.setProperty('cache-secs', '120');
-        await plat.setProperty('demuxer-max-bytes', '134217728');
-        await plat.setProperty('demuxer-max-back-bytes', '33554432');
-        await plat.setProperty('demuxer-readahead-secs', '60');
-        await plat.setProperty('cache-pause', 'yes');
-        await plat.setProperty('cache-pause-wait', '0.25');
-        await plat.setProperty('cache-pause-initial', 'no');
-        await plat.setProperty('demuxer-lavf-probesize', '131072');
-        await plat.setProperty('demuxer-lavf-analyzeduration', '0.6');
-        await plat.setProperty(
-          'demuxer-lavf-o',
-          'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=4xx,5xx,reconnect_delay_max=2,http_persistent=1,tcp_nodelay=1,rw_timeout=15000000',
-        );
-        await plat.setProperty('demuxer-lavf-buffersize', '262144');
-        await plat.setProperty('stream-buffer-size', '524288');
-        await plat.setProperty('demuxer-reopen-streaming', 'yes');
-        await plat.setProperty('tls-verify', 'no');
-        await plat.setProperty('network-timeout', '10');
-        // ðŸ›¡ï¸ Downmix 5.1/7.1 surround audio to stereo to prevent OpenSL ES crash on Vivo/Xiaomi/Samsung devices
-        await plat.setProperty('audio-channels', 'stereo');
-        // âš¡ Prioritize Hindi audio tracks if available in multi-audio containers/manifests
-        await plat.setProperty('alang', 'hin,hi,hindi,eng,en');
-        // ðŸ›¡ï¸ Safe hardware decoding with automatic fallback for 10-bit HEVC (x265)
-        await plat.setProperty('hwdec', useHwDec ? 'auto-safe' : 'no');
+      final plat = player.platform;
+      if (plat is NativePlayer) {
+        await plat.waitForPlayerInitialization;
+        await plat.waitForVideoControllerInitializationIfAttached;
+        await Future.wait<void>([
+          plat.setProperty('force-seekable', 'yes', waitForInitialization: false),
+          plat.setProperty('demuxer-seekable-cache', 'yes', waitForInitialization: false),
+          plat.setProperty('hr-seek', 'no', waitForInitialization: false),
+          plat.setProperty('hr-seek-framedrop', 'yes', waitForInitialization: false),
+          plat.setProperty('cache', 'yes', waitForInitialization: false),
+          plat.setProperty('cache-secs', '30', waitForInitialization: false),
+          plat.setProperty('demuxer-max-bytes', '33554432', waitForInitialization: false),
+          plat.setProperty('demuxer-max-back-bytes', '16777216', waitForInitialization: false),
+          plat.setProperty('demuxer-readahead-secs', '20', waitForInitialization: false),
+          plat.setProperty('cache-pause', 'yes', waitForInitialization: false),
+          plat.setProperty('cache-pause-wait', '0.5', waitForInitialization: false),
+          plat.setProperty('cache-pause-initial', 'no', waitForInitialization: false),
+          plat.setProperty('demuxer-lavf-probesize', '2097152', waitForInitialization: false),
+          plat.setProperty('demuxer-lavf-analyzeduration', '2.0', waitForInitialization: false),
+          plat.setProperty(
+            'demuxer-lavf-o',
+            'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=5xx,reconnect_delay_max=2,http_persistent=1,tcp_nodelay=1,rw_timeout=10000000',
+            waitForInitialization: false,
+          ),
+          plat.setProperty('demuxer-lavf-buffersize', '262144', waitForInitialization: false),
+          plat.setProperty('stream-buffer-size', '524288', waitForInitialization: false),
+          plat.setProperty('network-timeout', '10', waitForInitialization: false),
+          // Downmix 5.1/7.1 surround audio to stereo to prevent OpenSL ES crash on Vivo/Xiaomi/Samsung devices
+          plat.setProperty('audio-channels', 'stereo', waitForInitialization: false),
+          // Prioritize Hindi audio tracks if available in multi-audio containers/manifests
+          plat.setProperty('alang', 'hin,hi,hindi,eng,en', waitForInitialization: false),
+          // Safe hardware decoding with automatic fallback for 10-bit HEVC (x265)
+          plat.setProperty('hwdec', useHwDec ? 'auto-safe' : 'no', waitForInitialization: false),
+        ]);
       }
     } catch (_) {}
 
     await player.open(Media(resource, httpHeaders: httpHeaders), play: false);
-
-    // Reaffirm force-seekable on loaded network media
-    try {
-      final dynamic plat = player.platform;
-      if (plat != null) {
-        await plat.setProperty('force-seekable', 'yes');
-        await plat.setProperty('hr-seek', 'no');
-        await plat.setProperty('hr-seek-framedrop', 'yes');
-      }
-    } catch (_) {}
 
     return textureId;
   }
@@ -656,28 +689,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   Future<void> seekTo(int textureId, Duration position) async {
     final player = _players[textureId];
     if (player == null) return;
-
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final targetMs = position.inMilliseconds;
-
-    // Deduplicate identical seeks to same millisecond within 60ms
-    if (_lastSeekTargetMs[textureId] == targetMs &&
-        (nowMs - (_lastSeekTimestamp[textureId] ?? 0)) < 60) {
-      return;
-    }
-    _lastSeekTimestamp[textureId] = nowMs;
-    _lastSeekTargetMs[textureId] = targetMs;
-
-    try {
-      final dynamic plat = player.platform;
-      if (plat != null && plat.disposed != true) {
-        final seconds = (targetMs / 1000).toStringAsFixed(3);
-        await plat.command(['seek', seconds, 'absolute+keyframes']);
-        return;
-      }
-    } catch (_) {}
-
-    return player.seek(position);
+    return _enqueueSeek(textureId, player, position);
   }
 
   /// Sets the playback speed to a [speed] value indicating the playback rate.
@@ -765,11 +777,10 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
                   : Duration.zero);
           final hasDimensions =
               (width != null && height != null && (width! > 0 || height! > 0));
-          final hasDuration = effectiveDuration > Duration.zero;
 
-          // Only complete initialization when BOTH dimensions and duration are resolved,
-          // OR when the fallback timer forces completion (for live streams / unprobed streams).
-          if ((hasDimensions && hasDuration) || force) {
+          // Complete initialization immediately once dimensions are known (or forced by fallbackTimer)
+          // rather than blocking time-to-first-frame on duration probing.
+          if (hasDimensions || force) {
             fallbackTimer?.cancel();
             fallbackTimer = null;
             _fallbackTimers.remove(textureId);
@@ -803,8 +814,8 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         }
       }
 
-      // Fast-start grace timer: if probe takes > 4500ms AND stream actually has tracks/buffer, force initialization!
-      fallbackTimer = Timer(const Duration(milliseconds: 4500), () {
+      // Fast-start grace timer: if probe takes > 1800ms AND stream actually has tracks/buffer, force initialization.
+      fallbackTimer = Timer(const Duration(milliseconds: 1800), () {
         if (!completer.isCompleted) {
           final hasMedia =
               player.state.tracks.video.length > 2 ||
@@ -824,6 +835,14 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
             _liveDurations[textureId] = event;
             if (!completer.isCompleted) {
               notify();
+            } else if (!streamController.isClosed) {
+              // Notify controller listeners without emitting a duplicate initialized event
+              streamController.add(
+                VideoEvent(
+                  eventType: VideoEventType.bufferingUpdate,
+                  buffered: [DurationRange(Duration.zero, player.state.buffer)],
+                ),
+              );
             }
           }
         }),
@@ -841,19 +860,6 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
             height = h;
             if (!completer.isCompleted) {
               notify();
-            } else if (!streamController.isClosed) {
-              final curDur =
-                  duration ??
-                  (player.state.duration > Duration.zero
-                      ? player.state.duration
-                      : Duration.zero);
-              streamController.add(
-                VideoEvent(
-                  eventType: VideoEventType.initialized,
-                  size: Size(w.toDouble(), h.toDouble()),
-                  duration: curDur,
-                ),
-              );
             }
           }
         }),
@@ -907,10 +913,6 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         player.stream.buffering.listen((event) async {
           await completer.future;
           if (!streamController.isClosed) {
-            // Do not show buffering spinner if MPV is actively playing and not stalled
-            if (event && player.state.playing && !player.state.buffering) {
-              return;
-            }
             if (isCurrentlyBuffering == event) return;
             isCurrentlyBuffering = event;
             streamController.add(

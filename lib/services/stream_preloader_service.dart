@@ -1,55 +1,65 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 
-/// Continuous Background Stream Preloader
-/// Pre-fetches upcoming video stream chunks in advance to prevent network stalls & buffering.
+/// Lightweight Background Stream Preloader
+/// Warms OS DNS resolution for upcoming stream hosts without opening competing
+/// HTTP byte-range downloads that contend with libmpv's C/FFmpeg socket pool.
 class StreamPreloaderService {
-  static final Map<String, int> _primedStreams = {};
-  static HttpClient? _client;
+  static const int _maxEntries = 50;
+  static const Duration _entryTtl = Duration(minutes: 5);
 
-  /// Starts background preloading for a video stream URL to prime OS socket & TCP window
+  static final LinkedHashMap<String, int> _primedHosts =
+      LinkedHashMap<String, int>();
+
+  static void _evictExpired(int nowMs) {
+    final cutoff = nowMs - _entryTtl.inMilliseconds;
+    _primedHosts.removeWhere((_, timestampMs) => timestampMs < cutoff);
+    while (_primedHosts.length >= _maxEntries) {
+      _primedHosts.remove(_primedHosts.keys.first);
+    }
+  }
+
+  /// Warms DNS for [url]'s host so MPV connects without DNS lookup latency.
   static void startPreloading(String url, {Map<String, String>? headers}) {
-    if (url.isEmpty || url.contains('.m3u8') || _primedStreams.containsKey(url)) return;
+    if (url.isEmpty || kIsWeb) return;
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return;
+    if (uri.scheme != 'http' && uri.scheme != 'https') return;
 
-    _primedStreams[url] = DateTime.now().millisecondsSinceEpoch;
+    final hostKey = uri.host.toLowerCase();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _evictExpired(nowMs);
+
+    final existingTs = _primedHosts[hostKey];
+    if (existingTs != null &&
+        (nowMs - existingTs) < _entryTtl.inMilliseconds) {
+      return;
+    }
+
+    _primedHosts[hostKey] = nowMs;
 
     Future.microtask(() async {
       try {
-        _client ??= HttpClient()
-          ..connectionTimeout = const Duration(seconds: 15)
-          ..idleTimeout = const Duration(minutes: 5);
-
-        final uri = Uri.parse(url);
-        final request = await _client!.getUrl(uri);
-
-        if (headers != null) {
-          headers.forEach((k, v) {
-            if (k.toLowerCase() != 'range') {
-              request.headers.set(k, v);
-            }
-          });
-        }
-
-        // Request tiny 256 KB header chunk to warm DNS/TLS & initial moov/probe
-        request.headers.set('Range', 'bytes=0-262144');
-        final response = await request.close();
-
-        if (response.statusCode == 200 || response.statusCode == 206) {
-          int loadedBytes = 0;
-          await for (final chunk in response) {
-            loadedBytes += chunk.length;
-            if (loadedBytes >= 256 * 1024) break;
-          }
-          debugPrint("⚡ StreamPreloader: Warmed $loadedBytes bytes for $url");
-        }
+        await InternetAddress.lookup(hostKey).timeout(
+          const Duration(seconds: 4),
+        );
+        debugPrint("⚡ StreamPreloader: Warmed DNS for $hostKey");
       } catch (e) {
-        debugPrint("StreamPreloader background fetch notice: $e");
+        debugPrint("StreamPreloader DNS warm notice: $e");
       }
     });
   }
 
   static void clear() {
-    _primedStreams.clear();
+    _primedHosts.clear();
   }
+
+  @visibleForTesting
+  static int get primedHostCount => _primedHosts.length;
+
+  @visibleForTesting
+  static bool containsHost(String host) =>
+      _primedHosts.containsKey(host.toLowerCase());
 }

@@ -27,7 +27,7 @@ func main() {
 	streamProxy := proxy.NewStreamProxy()
 
 	// Initialize Telegram Reverse Proxy (Pyrogram Range Stream & Extractor)
-	tgProxy := handler.NewTelegramProxy(cfg.TelegramBackendURL)
+	tgProxy := handler.NewTelegramProxy(cfg.TelegramBackendURL, cfg.TelegramSecret)
 
 	// Initialize Realtime Hub (Encrypted Chat Relay, Offline Queue, WebRTC Calls & Party Mode)
 	realtimeHub := realtime.NewHub()

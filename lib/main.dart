@@ -58,15 +58,6 @@ import 'utils/constants.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
-class _MyHttpOverrides extends HttpOverrides {
-  @override
-  HttpClient createHttpClient(SecurityContext? context) {
-    return super.createHttpClient(context)
-      ..badCertificateCallback =
-          (X509Certificate cert, String host, int port) => true;
-  }
-}
-
 String? _pendingNotificationPayload;
 bool _isMainLayoutMounted = false;
 
@@ -331,11 +322,6 @@ void main() {
     }
   } catch (e) {
     debugPrint("MediaKit initialization note: $e");
-  }
-
-  // In debug mode only, allow legacy/self-signed certificates if testing custom local CDNs
-  if (kDebugMode) {
-    HttpOverrides.global = _MyHttpOverrides();
   }
 
   final globalThemeProvider = ThemeProvider();
