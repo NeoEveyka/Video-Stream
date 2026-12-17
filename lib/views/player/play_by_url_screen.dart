@@ -42,6 +42,17 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
   final TextEditingController _historySearchController = TextEditingController();
   bool _isHistorySearchVisible = false;
 
+  void _onUrlChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _onHistorySearchChanged() {
+    final q = _historySearchController.text.trim().toLowerCase();
+    if (_historySearchQuery != q && mounted) {
+      setState(() => _historySearchQuery = q);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -53,22 +64,16 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
 
-    _urlController.addListener(() {
-      if (mounted) setState(() {});
-    });
-
-    _historySearchController.addListener(() {
-      final q = _historySearchController.text.trim().toLowerCase();
-      if (_historySearchQuery != q) {
-        setState(() => _historySearchQuery = q);
-      }
-    });
+    _urlController.addListener(_onUrlChanged);
+    _historySearchController.addListener(_onHistorySearchChanged);
 
     _loadRecentStreamItems();
   }
 
   @override
   void dispose() {
+    _urlController.removeListener(_onUrlChanged);
+    _historySearchController.removeListener(_onHistorySearchChanged);
     _urlController.dispose();
     _historySearchController.dispose();
     _focusNode.dispose();
@@ -326,6 +331,7 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
           match: duplicateMatch,
           inputUrl: url,
         );
+        if (!mounted) return;
         if (!proceed) {
           setState(() => _isSaving = false);
           return;
@@ -402,6 +408,7 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
   Future<void> _pasteFromClipboard() async {
     HapticFeedback.lightImpact();
     final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
     final text = data?.text?.trim() ?? '';
     if (text.isNotEmpty) {
       setState(() {

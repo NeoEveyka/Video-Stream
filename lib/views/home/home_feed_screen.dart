@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
@@ -18,6 +18,7 @@ import '../../services/cloudflare_db_service.dart';
 import '../../services/playback_settings_service.dart';
 import '../../services/watch_history_service.dart';
 import '../../utils/constants.dart';
+import '../../utils/content_filter_util.dart';
 import '../../utils/responsive_util.dart';
 import '../../utils/app_router.dart';
 import '../../widgets/animated_pressable.dart';
@@ -65,7 +66,6 @@ import '../../widgets/plugin_feed_card.dart';
 import '../../widgets/home_installed_plugins_section.dart';
 import 'widgets/home_plugin_search_view.dart';
 import 'history_screen.dart';
-import 'dart:math';
 
 class HomeFeedScreen extends StatefulWidget {
   final void Function(int)? onSelectTab;
@@ -95,22 +95,32 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   bool _isSearching = false;
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  final ScrollController _searchScrollController = ScrollController();
   final ValueNotifier<bool> _headerVisibleNotifier = ValueNotifier<bool>(true);
+  final ValueNotifier<int> _historyRefreshTick = ValueNotifier<int>(0);
   double _lastScrollOffset = 0;
   Timer? _scrollStopTimer;
 
   ScrollController get scrollController => _scrollController;
-  bool get isScrolledDown => _scrollController.hasClients && _scrollController.offset > 25.0;
+  bool get isScrolledDown {
+    if (_isSearching && _searchScrollController.hasClients) {
+      return _searchScrollController.offset > 25.0;
+    }
+    return _scrollController.hasClients && _scrollController.offset > 25.0;
+  }
 
   /// Smoothly scrolls the Home feed to the top and ensures header & bottom navigation are visible
   void scrollToTop() {
-    if (_scrollController.hasClients) {
+    final activeCtrl = (_isSearching && _searchScrollController.hasClients)
+        ? _searchScrollController
+        : _scrollController;
+    if (activeCtrl.hasClients) {
       scrollBarVisible.value = true;
       _headerVisibleNotifier.value = true;
-      if (_scrollController.offset > 2400) {
-        _scrollController.jumpTo(1000);
+      if (activeCtrl.offset > 2400) {
+        activeCtrl.jumpTo(1000);
       }
-      _scrollController.animateTo(
+      activeCtrl.animateTo(
         0.0,
         duration: const Duration(milliseconds: 380),
         curve: Curves.easeOutCubic,
@@ -122,8 +132,8 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   final CloudflareDbService _dbService = CloudflareDbService.instance;
   List<String> _pinnedFeedIds = [];
   StreamSubscription<List<String>>? _pinnedSub;
-  List<WatchEntry> _localHistory =
-      WatchHistoryService.getDedupedEntriesSync(includeTemp: true);
+  HdMoviesProvider? _hdMoviesProv;
+  int _lastSyncedHdCatalogLen = -1;
 
   // ── Multi-Plugin Mixed Feed & Category Sub-Header State ─────────────
   String _selectedFeedFilter = 'all'; // 'all', 'public_posts', or plugin.id
@@ -141,33 +151,32 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   int _displayedCount = _initialBatchSize;
   bool _isLoadingMore = false;
   int _totalFeedItemsAvailable = 0;
+  int _masonryCacheGeneration = 0;
 
   String? _lastTrackedCategory;
   String? _lastTrackedFilter;
   String? _lastTrackedSearch;
 
-  // ── Feed memoization cache ─────────────────────────────────────────────
-  // Avoids recomputing expensive feedEntries (filtering, sorting, plugin
-  // interleaving) on every rebuild when inputs haven't changed.
+  // ── Feed & Filter Memoization Cache ────────────────────────────────────
+  // Avoids recomputing expensive filtering, sorting, and plugin interleaving
+  // on every rebuild when underlying inputs haven't changed.
+  List<LinkModel> _cachedFilteredLinks = const [];
+  List<AlbumModel> _cachedFilteredAlbums = const [];
   List<_FeedEntry>? _cachedFeedEntries;
-  int _cacheSearchVersion = 0;
-  int _cacheCategoryVersion = 0;
-  int _cacheFilterVersion = 0;
-  int _cachePinnedVersion = 0;
-  int _cacheHistoryVersion = 0;
-  int _cacheSavedVersion = 0;
-  int _cacheLinksVersion = 0;
+  int _cacheSearchVersion = -1;
+  int _cacheCategoryVersion = -1;
+  int _cacheFilterVersion = -1;
+  int _cachePinnedVersion = -1;
+  int _pinnedSeq = 0;
+  int _cacheAuthUidVersion = -1;
+  int _cacheLinksVersion = -1;
+  int _cacheAlbumsVersion = -1;
   int _cacheAdultFilterVersion = -1;
-  int _cachePluginCount = 0;
+  int _cachePluginVersion = -1;
+  int _pluginDataSeq = 0;
 
   void _bumpCacheVersion() {
-    _cacheSearchVersion++;
-    _cacheCategoryVersion++;
-    _cacheFilterVersion++;
-    _cachePinnedVersion++;
-    _cacheHistoryVersion++;
-    _cacheSavedVersion++;
-    _cacheLinksVersion++;
+    _pluginDataSeq++;
     _cachedFeedEntries = null;
   }
 
@@ -175,26 +184,66 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
-    _loadLocalHistory();
-    WatchHistoryService.onHistoryChanged.addListener(_onWatchHistoryChanged);
     // Subscribe to pinned public feed IDs from database
     _pinnedSub = _dbService.getPinnedPublicFeedItemIdsStream().listen((ids) {
       if (mounted) {
         setState(() {
-        _pinnedFeedIds = ids;
-        _bumpCacheVersion();
-      });
+          _pinnedFeedIds = ids;
+          _pinnedSeq++;
+          _masonryCacheGeneration++;
+          _bumpCacheVersion();
+        });
       }
     });
-    // Pre-load HDHub movies so trending is ready immediately & fetch active plugins
+    // Sync HdMoviesProvider updates via listener instead of mutating state inside build()
+    _hdMoviesProv = context.read<HdMoviesProvider>();
+    _hdMoviesProv?.addListener(_onHdMoviesCatalogChanged);
+    _syncHdMoviesFromProvider(notify: false);
+
+    // Pre-load HD movies so trending is ready immediately & fetch active plugins
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final hdProv = context.read<HdMoviesProvider>();
-      if (hdProv.catalog.isEmpty) {
+      if (!mounted) return;
+      final hdProv = _hdMoviesProv;
+      if (hdProv != null && hdProv.catalog.isEmpty) {
         hdProv.loadCatalog();
       }
       _loadEnabledPluginsFeed();
       _checkAutoUpdateOnStartup();
     });
+  }
+
+  void _onHdMoviesCatalogChanged() {
+    if (!mounted) return;
+    _syncHdMoviesFromProvider(notify: true);
+  }
+
+  void _syncHdMoviesFromProvider({required bool notify}) {
+    final catalog = _hdMoviesProv?.catalog ?? const [];
+    if (catalog.isEmpty) return;
+    if (_lastSyncedHdCatalogLen == catalog.length &&
+        (_pluginFeedItems['in.stream.hdhub4u']?.isNotEmpty ?? false)) {
+      return;
+    }
+    _lastSyncedHdCatalogLen = catalog.length;
+    _pluginFeedItems['in.stream.hdhub4u'] = catalog
+        .map(
+          (m) => PluginMediaItem(
+            id: 'hd_${m.id}',
+            pluginId: 'in.stream.hdhub4u',
+            title: m.cleanTitle.isNotEmpty ? m.cleanTitle : m.title,
+            originalUrl: m.postUrl,
+            thumbnailUrl: m.posterUrl,
+            description: "${m.category} • ${m.year} • ${m.rating} ★",
+            category: m.category,
+            extra: {'hdMediaItem': m.toJson()},
+          ),
+        )
+        .toList();
+    _loadedPluginIds.add('in.stream.hdhub4u');
+    _bumpCacheVersion();
+    if (notify && mounted) {
+      setState(() {});
+    }
   }
 
   Future<void> _checkAutoUpdateOnStartup() async {
@@ -210,23 +259,11 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     }
   }
 
-  void _onWatchHistoryChanged() {
-    if (mounted) {
-      setState(() {
-        _localHistory = WatchHistoryService.getDedupedEntriesSync(
-          includeTemp: true,
-        );
-        _bumpCacheVersion();
-      });
-      _loadLocalHistory();
-    }
-  }
-
   Future<void> _loadLocalHistory() async {
     try {
-      final entries = await WatchHistoryService.loadDeduped(includeTemp: true);
+      await WatchHistoryService.loadDeduped(includeTemp: true);
       if (mounted) {
-        setState(() => _localHistory = entries);
+        _historyRefreshTick.value++;
       }
     } catch (e) {
       debugPrint("HomeFeedScreen _loadLocalHistory note: $e");
@@ -421,23 +458,32 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   }
 
   // ── Memoized Feed Builder ──────────────────────────────────────────────
-  // Recomputes feedEntries only when underlying data changes, avoiding
-  // O(n) filtering/sorting/interleaving on every frame during scroll.
+  // Recomputes filtered/sorted links, albums, and feedEntries only when
+  // underlying data changes, avoiding O(n) work on every frame during scroll.
   List<_FeedEntry> _buildCachedFeedEntries({
-    required List<LinkModel> sortedLinks,
-    required List<AlbumModel> sortedAlbums,
+    required List<LinkModel> rawPublicLinks,
+    required List<AlbumModel> rawPublicAlbums,
     required List<PluginModel> activePlugins,
-    required PluginProvider pluginProv,
+    required String selectedCategory,
+    required String searchQuery,
+    required String authUid,
     required bool isSearchActive,
-    required LinkProvider linkProvider,
   }) {
-    final currentSearchVersion = linkProvider.searchQuery.hashCode;
-    final currentCategoryVersion = linkProvider.selectedCategory.hashCode;
+    final currentSearchVersion = searchQuery.hashCode;
+    final currentCategoryVersion = selectedCategory.hashCode;
     final currentFilterVersion = _selectedFeedFilter.hashCode;
-    final currentPinnedVersion = _pinnedFeedIds.hashCode;
-    final currentHistoryVersion = _localHistory.length;
-    final currentSavedVersion = linkProvider.savedLinksVersion ^ linkProvider.savedLinks.length;
-    final currentLinksVersion = sortedLinks.length ^ (sortedLinks.isNotEmpty ? sortedLinks.first.id.hashCode : 0);
+    final currentPinnedVersion = _pinnedSeq;
+    final currentAuthUidVersion = authUid.hashCode;
+    final currentLinksVersion = Object.hash(
+      rawPublicLinks.length,
+      rawPublicLinks.isNotEmpty ? rawPublicLinks.first.id : '',
+      rawPublicLinks.isNotEmpty ? rawPublicLinks.last.id : '',
+    );
+    final currentAlbumsVersion = Object.hash(
+      rawPublicAlbums.length,
+      rawPublicAlbums.isNotEmpty ? rawPublicAlbums.first.id : '',
+      rawPublicAlbums.isNotEmpty ? rawPublicAlbums.last.id : '',
+    );
     final bool hide18PlusInPublicFeed =
         PlaybackSettingsService.filterPublicFeed18Plus ||
         PlaybackSettingsService.hideAllApp18Plus ||
@@ -446,18 +492,22 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
         (PlaybackSettingsService.filterPublicFeed18Plus ? 1 : 0) |
         (PlaybackSettingsService.hideAllApp18Plus ? 2 : 0) |
         (PlaybackSettingsService.hidePlugins18Plus ? 4 : 0);
-    final currentPluginCount = _pluginFeedItems.length;
+    final currentPluginVersion = Object.hash(
+      _pluginDataSeq,
+      _pluginFeedItems.length,
+      activePlugins.length,
+    );
 
     final needsRebuild = _cachedFeedEntries == null ||
         _cacheSearchVersion != currentSearchVersion ||
         _cacheCategoryVersion != currentCategoryVersion ||
         _cacheFilterVersion != currentFilterVersion ||
         _cachePinnedVersion != currentPinnedVersion ||
-        _cacheHistoryVersion != currentHistoryVersion ||
-        _cacheSavedVersion != currentSavedVersion ||
+        _cacheAuthUidVersion != currentAuthUidVersion ||
         _cacheLinksVersion != currentLinksVersion ||
+        _cacheAlbumsVersion != currentAlbumsVersion ||
         _cacheAdultFilterVersion != currentAdultFilterVersion ||
-        _cachePluginCount != currentPluginCount;
+        _cachePluginVersion != currentPluginVersion;
 
     if (!needsRebuild && _cachedFeedEntries != null) {
       return _cachedFeedEntries!;
@@ -467,13 +517,117 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     _cacheCategoryVersion = currentCategoryVersion;
     _cacheFilterVersion = currentFilterVersion;
     _cachePinnedVersion = currentPinnedVersion;
-    _cacheHistoryVersion = currentHistoryVersion;
-    _cacheSavedVersion = currentSavedVersion;
+    _cacheAuthUidVersion = currentAuthUidVersion;
     _cacheLinksVersion = currentLinksVersion;
+    _cacheAlbumsVersion = currentAlbumsVersion;
     _cacheAdultFilterVersion = currentAdultFilterVersion;
-    _cachePluginCount = currentPluginCount;
+    _cachePluginVersion = currentPluginVersion;
 
+    // O(1) pinned index lookup map instead of _pinnedFeedIds.indexOf() inside .sort()
+    final Map<String, int> pinnedIndexMap = {
+      for (int i = 0; i < _pinnedFeedIds.length; i++) _pinnedFeedIds[i]: i,
+    };
+
+    final isAllCategory = selectedCategory == 'All';
+    final lowerQuery = searchQuery.trim().toLowerCase();
+
+    // 1. Filter & sort public links (including ContentFilterUtil visibility check
+    // BEFORE building feedEntries so SliverMasonryGrid never lays out empty slots)
+    final List<LinkModel> sortedLinks = [];
+    for (final l in rawPublicLinks) {
+      if (!l.isPublic || LinkModel.isTempId(l.id)) continue;
+      final isOwner = authUid.isNotEmpty && l.userId == authUid;
+      if (!ContentFilterUtil.isLinkVisible(
+        l,
+        isPublicContext: l.isPublic && !isOwner,
+        currentUserId: authUid,
+      )) {
+        continue;
+      }
+      if (!isAllCategory && l.category != selectedCategory) continue;
+      if (lowerQuery.isNotEmpty &&
+          !l.title.toLowerCase().contains(lowerQuery) &&
+          !l.originalUrl.toLowerCase().contains(lowerQuery)) {
+        continue;
+      }
+      if (isAllCategory) {
+        final cat = l.category.toLowerCase();
+        final title = l.title.toLowerCase();
+        if (cat.contains('live tv') ||
+            cat.contains('iptv') ||
+            cat == 'live' ||
+            title.contains('live tv')) {
+          continue;
+        }
+      }
+      sortedLinks.add(l);
+    }
+
+    sortedLinks.sort((a, b) {
+      final aIdx = pinnedIndexMap[a.id];
+      final bIdx = pinnedIndexMap[b.id];
+      if (aIdx != null && bIdx == null) return -1;
+      if (aIdx == null && bIdx != null) return 1;
+      if (aIdx != null && bIdx != null) return aIdx.compareTo(bIdx);
+      return 0;
+    });
+    _cachedFilteredLinks = sortedLinks;
+
+    // 2. Filter & sort public albums
+    final allRawLinks = context.read<LinkProvider>().allRawLinks;
+    final Set<String> seenAlbumIds = {};
+    final List<AlbumModel> sortedAlbums = [];
+    for (final album in rawPublicAlbums) {
+      if (!(album.isPublic || album.isPaid)) continue;
+      if (seenAlbumIds.contains(album.id)) continue;
+      if (!ContentFilterUtil.isAlbumVisible(
+        album,
+        allRawLinks,
+        isPublicContext: true,
+        currentUserId: authUid,
+        allAlbums: rawPublicAlbums,
+      )) {
+        continue;
+      }
+      seenAlbumIds.add(album.id);
+      if (lowerQuery.isNotEmpty) {
+        final matches =
+            album.title.toLowerCase().contains(lowerQuery) ||
+            album.userName.toLowerCase().contains(lowerQuery) ||
+            album.description.toLowerCase().contains(lowerQuery);
+        if (!matches) continue;
+      }
+      if (isAllCategory) {
+        final title = album.title.toLowerCase();
+        final desc = album.description.toLowerCase();
+        if (title.contains('live tv') ||
+            title.contains('iptv') ||
+            desc.contains('live tv')) {
+          continue;
+        }
+      }
+      sortedAlbums.add(album);
+    }
+
+    sortedAlbums.sort((a, b) {
+      final aIdx = pinnedIndexMap[a.id];
+      final bIdx = pinnedIndexMap[b.id];
+      if (aIdx != null && bIdx == null) return -1;
+      if (aIdx == null && bIdx != null) return 1;
+      if (aIdx != null && bIdx != null) return aIdx.compareTo(bIdx);
+      return 0;
+    });
+    _cachedFilteredAlbums = sortedAlbums;
+
+    // 3. Build interleaved feed entries with unique keys
     final feedEntries = <_FeedEntry>[];
+    final Set<String> seenEntryKeys = {};
+
+    void addEntryIfUnique(_FeedEntry entry) {
+      if (seenEntryKeys.add(entry.uniqueKey)) {
+        feedEntries.add(entry);
+      }
+    }
 
     final effectiveSelectedFilter =
         (hide18PlusInPublicFeed &&
@@ -489,13 +643,13 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
       int albumIdx = 0;
       while (linkIdx < sortedLinks.length || albumIdx < sortedAlbums.length) {
         for (int i = 0; i < 3 && linkIdx < sortedLinks.length; i++) {
-          feedEntries.add(_FeedEntry(link: sortedLinks[linkIdx++]));
+          addEntryIfUnique(_FeedEntry(link: sortedLinks[linkIdx++]));
         }
         if (albumIdx < sortedAlbums.length) {
-          feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
+          addEntryIfUnique(_FeedEntry(album: sortedAlbums[albumIdx++]));
         }
         if (linkIdx >= sortedLinks.length && albumIdx < sortedAlbums.length) {
-          feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
+          addEntryIfUnique(_FeedEntry(album: sortedAlbums[albumIdx++]));
         }
       }
     } else if (effectiveSelectedFilter != 'all') {
@@ -511,15 +665,14 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
         final rawItems = _pluginFeedItems[targetPlugin.id] ?? [];
         final items = isSearchActive
             ? rawItems.where((it) {
-                final q = linkProvider.searchQuery.toLowerCase();
-                return it.title.toLowerCase().contains(q) ||
-                    it.category.toLowerCase().contains(q) ||
-                    it.description.toLowerCase().contains(q);
+                return it.title.toLowerCase().contains(lowerQuery) ||
+                    it.category.toLowerCase().contains(lowerQuery) ||
+                    it.description.toLowerCase().contains(lowerQuery);
               }).toList()
             : rawItems;
 
         for (final it in items) {
-          feedEntries.add(_FeedEntry(pluginItem: it, plugin: targetPlugin));
+          addEntryIfUnique(_FeedEntry(pluginItem: it, plugin: targetPlugin));
         }
       }
     } else {
@@ -541,10 +694,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
         if (rawItems != null && rawItems.isNotEmpty) {
           final items = (isSearchActive
                   ? rawItems.where((it) {
-                      final q = linkProvider.searchQuery.toLowerCase();
-                      return it.title.toLowerCase().contains(q) ||
-                          it.category.toLowerCase().contains(q) ||
-                          it.description.toLowerCase().contains(q);
+                      return it.title.toLowerCase().contains(lowerQuery) ||
+                          it.category.toLowerCase().contains(lowerQuery) ||
+                          it.description.toLowerCase().contains(lowerQuery);
                     }).toList()
                   : rawItems)
               .where((it) {
@@ -583,7 +735,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
 
       while (hasMore()) {
         for (int i = 0; i < 2 && linkIdx < sortedLinks.length; i++) {
-          feedEntries.add(_FeedEntry(link: sortedLinks[linkIdx++]));
+          addEntryIfUnique(_FeedEntry(link: sortedLinks[linkIdx++]));
         }
 
         if (activePluginQueues.isNotEmpty) {
@@ -604,7 +756,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                       pluginPointers[pIdx] < activePluginQueues[pIdx].length;
                   k++) {
                 final item = activePluginQueues[pIdx][pluginPointers[pIdx]++];
-                feedEntries.add(_FeedEntry(pluginItem: item, plugin: plugin));
+                addEntryIfUnique(_FeedEntry(pluginItem: item, plugin: plugin));
               }
               break;
             }
@@ -612,7 +764,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
         }
 
         if (albumIdx < sortedAlbums.length) {
-          feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
+          addEntryIfUnique(_FeedEntry(album: sortedAlbums[albumIdx++]));
         }
 
         if (linkIdx >= sortedLinks.length && activePluginQueues.isNotEmpty) {
@@ -633,7 +785,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                       pluginPointers[pIdx] < activePluginQueues[pIdx].length;
                   k++) {
                 final item = activePluginQueues[pIdx][pluginPointers[pIdx]++];
-                feedEntries.add(_FeedEntry(pluginItem: item, plugin: plugin));
+                addEntryIfUnique(_FeedEntry(pluginItem: item, plugin: plugin));
               }
               break;
             }
@@ -644,12 +796,13 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
 
     if (_feedShuffled && feedEntries.isNotEmpty) {
       final pinnedEntries = feedEntries.where((e) {
-        if (e.link != null) return _pinnedFeedIds.contains(e.link!.id);
-        if (e.album != null) return _pinnedFeedIds.contains(e.album!.id);
+        if (e.link != null) return pinnedIndexMap.containsKey(e.link!.id);
+        if (e.album != null) return pinnedIndexMap.containsKey(e.album!.id);
         return false;
       }).toList();
+      final pinnedSet = pinnedEntries.toSet();
       final nonPinned = feedEntries
-          .where((e) => !pinnedEntries.contains(e))
+          .where((e) => !pinnedSet.contains(e))
           .toList();
       nonPinned.shuffle(Random(_shuffleSeed));
       feedEntries.clear();
@@ -673,12 +826,15 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
 
   @override
   void dispose() {
-    WatchHistoryService.onHistoryChanged.removeListener(_onWatchHistoryChanged);
+    _hdMoviesProv?.removeListener(_onHdMoviesCatalogChanged);
     _scrollStopTimer?.cancel();
     _pinnedSub?.cancel();
     _searchController.dispose();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _searchScrollController.dispose();
+    _headerVisibleNotifier.dispose();
+    _historyRefreshTick.dispose();
     super.dispose();
   }
 
@@ -739,13 +895,13 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     required _FeedEntry entry,
     required bool inPortraitGrid,
     required bool inGrid,
-    required dynamic authUser,
+    required String authUid,
     required bool isAdmin,
   }) {
     if (entry.link != null) {
       final item = entry.link!;
       final isPinned = _pinnedFeedIds.contains(item.id);
-      final isOwner = item.userId == authUser.uid;
+      final isOwner = authUid.isNotEmpty && item.userId == authUid;
       return LinkCard(
         pinterestMode: true,
         link: item,
@@ -790,7 +946,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     required bool isDesktop,
     required bool isTablet,
     required double hPad,
-    required dynamic authUser,
+    required String authUid,
     required bool isAdmin,
   }) {
     final int colCount = isDesktop ? 4 : (isTablet ? 3 : 2);
@@ -806,6 +962,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
           crossAxisCount: colCount,
           crossAxisSpacing: colSpacing,
           mainAxisSpacing: 4.0,
+          cacheGeneration: _masonryCacheGeneration,
           delegate: SliverChildBuilderDelegate(
             (context, index) {
               final entry = feedEntries[index];
@@ -813,19 +970,20 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                   entry.isPortraitMovie || (entry.link?.isPortrait == true);
 
               return _FeedItemAnimator(
-                index: index % 6,
+                key: ValueKey(entry.uniqueKey),
+                index: index,
                 child: _buildFeedCard(
                   context: context,
                   entry: entry,
                   inPortraitGrid: isPortraitEntry,
                   inGrid: true,
-                  authUser: authUser,
+                  authUid: authUid,
                   isAdmin: isAdmin,
                 ),
               );
             },
             childCount: feedEntries.length,
-            addAutomaticKeepAlives: true,
+            addAutomaticKeepAlives: false,
             addRepaintBoundaries: true,
           ),
         ),
@@ -871,147 +1029,40 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final linkProvider = context.watch<LinkProvider>();
-    final authUser = context.watch<AuthProvider>().userModel;
-    final isAdmin = context.watch<AuthProvider>().isAdmin;
-    final publicLinks = linkProvider.filteredPublicLinks;
-
-    // Merge real local WatchHistoryService entries + Cloudflare/Firestore watch history
-    final syncLocal = WatchHistoryService.getDedupedEntriesSync(
-      includeTemp: true,
+    final rawPublicLinks = context.select<LinkProvider, List<LinkModel>>(
+      (p) => p.publicLinks,
     );
-    // If watch history was deleted/cleared in WatchHistoryService and provider is also empty, ensure empty list
-    final activeLocal =
-        (syncLocal.isEmpty && linkProvider.watchHistoryLinks.isEmpty)
-        ? <WatchEntry>[]
-        : (_localHistory.isNotEmpty ? _localHistory : syncLocal);
-
-    final Map<String, LinkModel> mergedHistoryMap = {};
-    for (final e in activeLocal) {
-      if (e.title.isNotEmpty || e.originalUrl.isNotEmpty) {
-        final lm = e.toLinkModel();
-        final key = lm.id.isNotEmpty ? lm.id : lm.originalUrl;
-        if (key.isNotEmpty) mergedHistoryMap[key] = lm;
-      }
-    }
-    for (final l in linkProvider.watchHistoryLinks) {
-      final key = l.id.isNotEmpty ? l.id : l.originalUrl;
-      if (key.isNotEmpty && !mergedHistoryMap.containsKey(key)) {
-        mergedHistoryMap[key] = l;
-      }
-    }
-    final history = mergedHistoryMap.values.take(12).toList();
-
-    final favouriteChannels = context
-        .watch<FavouriteChannelsProvider>()
-        .favourites;
-    final albumProvider = context.watch<AlbumProvider>();
+    final selectedCategory = context.select<LinkProvider, String>(
+      (p) => p.selectedCategory,
+    );
+    final searchQuery = context.select<LinkProvider, String>(
+      (p) => p.searchQuery,
+    );
+    final isLinksLoading = context.select<LinkProvider, bool>(
+      (p) => p.isLoading,
+    );
+    final authUid = context.select<AuthProvider, String>(
+      (a) => a.userModel.uid,
+    );
+    final isAdmin = context.select<AuthProvider, bool>((a) => a.isAdmin);
+    final rawPublicAlbums = context.select<AlbumProvider, List<AlbumModel>>(
+      (a) => a.publicAlbums,
+    );
     final theme = context.watch<ThemeProvider>();
     final isDesktop = ResponsiveUtil.isDesktop(context);
     final isTablet = ResponsiveUtil.isTablet(context);
     final bool isSearchActive =
-        linkProvider.searchQuery.isNotEmpty ||
+        searchQuery.isNotEmpty ||
         (_isSearching && _searchController.text.trim().isNotEmpty);
 
-    // Filter root public albums (excluding sub-albums) by search query if active and deduplicate by ID
-    final Set<String> seenAlbumIds = {};
-    final List<AlbumModel> filteredPublicAlbums = [];
-    for (final album in albumProvider.getFilteredRootPublicAlbums(
-      linkProvider.allRawLinks,
-    )) {
-      if (!seenAlbumIds.contains(album.id)) {
-        seenAlbumIds.add(album.id);
-        if (linkProvider.searchQuery.isNotEmpty) {
-          final query = linkProvider.searchQuery.toLowerCase();
-          final matches =
-              album.title.toLowerCase().contains(query) ||
-              album.userName.toLowerCase().contains(query) ||
-              album.description.toLowerCase().contains(query);
-          if (matches) filteredPublicAlbums.add(album);
-        } else {
-          filteredPublicAlbums.add(album);
-        }
-      }
-    }
-
-    // In "All" mode, do not show Live TV / IPTV content
-    final isAllCategory = linkProvider.selectedCategory == 'All';
-    final effectivePublicLinks = isAllCategory
-        ? publicLinks.where((l) {
-            final cat = l.category.toLowerCase();
-            final title = l.title.toLowerCase();
-            return !cat.contains('live tv') &&
-                !cat.contains('iptv') &&
-                cat != 'live' &&
-                !title.contains('live tv');
-          }).toList()
-        : publicLinks;
-
-    // Sort: Pinned items bubble to TOP
-    final sortedLinks = [...effectivePublicLinks];
-    sortedLinks.sort((a, b) {
-      final aPinned = _pinnedFeedIds.contains(a.id);
-      final bPinned = _pinnedFeedIds.contains(b.id);
-      if (aPinned && !bPinned) return -1;
-      if (!aPinned && bPinned) return 1;
-      if (aPinned && bPinned) {
-        return _pinnedFeedIds
-            .indexOf(a.id)
-            .compareTo(_pinnedFeedIds.indexOf(b.id));
-      }
-      return 0;
-    });
-
-    final effectivePublicAlbums = isAllCategory
-        ? filteredPublicAlbums.where((a) {
-            final title = a.title.toLowerCase();
-            final desc = a.description.toLowerCase();
-            return !title.contains('live tv') &&
-                !title.contains('iptv') &&
-                !desc.contains('live tv');
-          }).toList()
-        : filteredPublicAlbums;
-
-    final sortedAlbums = [...effectivePublicAlbums];
-    sortedAlbums.sort((a, b) {
-      final aPinned = _pinnedFeedIds.contains(a.id);
-      final bPinned = _pinnedFeedIds.contains(b.id);
-      if (aPinned && !bPinned) return -1;
-      if (!aPinned && bPinned) return 1;
-      if (aPinned && bPinned) {
-        return _pinnedFeedIds
-            .indexOf(a.id)
-            .compareTo(_pinnedFeedIds.indexOf(b.id));
-      }
-      return 0;
-    });
-
-    final pluginProv = context.watch<PluginProvider>();
-    final hdMoviesProv = context.watch<HdMoviesProvider>();
-    if (hdMoviesProv.catalog.isNotEmpty &&
-        (_pluginFeedItems['in.stream.hdhub4u'] == null ||
-            _pluginFeedItems['in.stream.hdhub4u']!.isEmpty)) {
-      _pluginFeedItems['in.stream.hdhub4u'] = hdMoviesProv.catalog
-          .map(
-            (m) => PluginMediaItem(
-              id: 'hd_${m.id}',
-              pluginId: 'in.stream.hdhub4u',
-              title: m.cleanTitle.isNotEmpty ? m.cleanTitle : m.title,
-              originalUrl: m.postUrl,
-              thumbnailUrl: m.posterUrl,
-              description: "${m.category} • ${m.year} • ${m.rating} ★",
-              category: m.category,
-              extra: {'hdMediaItem': m.toJson()},
-            ),
-          )
-          .toList();
-      _loadedPluginIds.add('in.stream.hdhub4u');
-    }
+    final activePluginsRaw = context.select<PluginProvider, List<PluginModel>>(
+      (p) => p.activePlugins,
+    );
     final bool hide18PlusInPublicFeed =
         PlaybackSettingsService.filterPublicFeed18Plus ||
         PlaybackSettingsService.hideAllApp18Plus ||
         PlaybackSettingsService.hidePlugins18Plus;
-    final activePlugins = pluginProv.activePlugins
+    final activePlugins = activePluginsRaw
         .where((p) =>
             !p.isDailyMotion &&
             !p.isArchiveOrg &&
@@ -1030,24 +1081,26 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
 
     // Build feed entries according to selected filter (memoized for buttery-smooth scrolling)
     final List<_FeedEntry> feedEntries = _buildCachedFeedEntries(
-      sortedLinks: sortedLinks,
-      sortedAlbums: sortedAlbums,
+      rawPublicLinks: rawPublicLinks,
+      rawPublicAlbums: rawPublicAlbums,
       activePlugins: activePlugins,
-      pluginProv: pluginProv,
+      selectedCategory: selectedCategory,
+      searchQuery: searchQuery,
+      authUid: authUid,
       isSearchActive: isSearchActive,
-      linkProvider: linkProvider,
     );
 
     _totalFeedItemsAvailable = feedEntries.length;
 
-    // Reset pagination when category, filter or search changes
-    if (_lastTrackedCategory != linkProvider.selectedCategory ||
+    // Reset pagination & invalidate masonry cache when category, filter, or search changes
+    if (_lastTrackedCategory != selectedCategory ||
         _lastTrackedFilter != _selectedFeedFilter ||
-        _lastTrackedSearch != linkProvider.searchQuery) {
-      _lastTrackedCategory = linkProvider.selectedCategory;
+        _lastTrackedSearch != searchQuery) {
+      _lastTrackedCategory = selectedCategory;
       _lastTrackedFilter = _selectedFeedFilter;
-      _lastTrackedSearch = linkProvider.searchQuery;
+      _lastTrackedSearch = searchQuery;
       _displayedCount = _initialBatchSize;
+      _masonryCacheGeneration++;
     }
 
     final visibleEntries = isSearchActive
@@ -1060,20 +1113,20 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     return PopScope(
       canPop:
           !_isSearching &&
-          linkProvider.searchQuery.isEmpty &&
+          searchQuery.isEmpty &&
           _searchController.text.trim().isEmpty &&
           !isScrolledDown,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         if (_isSearching ||
-            linkProvider.searchQuery.isNotEmpty ||
+            searchQuery.isNotEmpty ||
             _searchController.text.trim().isNotEmpty) {
           FocusScope.of(context).unfocus();
           setState(() {
             _isSearching = false;
             _searchController.clear();
           });
-          linkProvider.setSearchQuery("");
+          context.read<LinkProvider>().setSearchQuery("");
           return;
         }
         if (isScrolledDown) {
@@ -1094,14 +1147,17 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                 if (mounted) {
                   setState(() {
                     _displayedCount = _initialBatchSize;
+                    _masonryCacheGeneration++;
+                    _bumpCacheVersion();
                   });
                 }
+                final lp = context.read<LinkProvider>();
                 await Future.wait([
                   _loadEnabledPluginsFeed(),
                   _loadLocalHistory(),
                 ]);
-                if (linkProvider.currentUserId.isNotEmpty) {
-                  linkProvider.listenToStreams(linkProvider.currentUserId);
+                if (mounted && lp.currentUserId.isNotEmpty) {
+                  lp.listenToStreams(lp.currentUserId);
                 }
               },
               child: NotificationListener<ScrollNotification>(
@@ -1121,13 +1177,38 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                   return false;
                 },
                 child: ShimmerScope(
-                  child: CustomScrollView(
-                    physics: const BouncingScrollPhysics(
-                      parent: AlwaysScrollableScrollPhysics(),
-                    ),
-                    scrollCacheExtent: const ScrollCacheExtent.pixels(1000.0),
-                    controller: _scrollController,
-                    slivers: [
+                  child: isSearchActive
+                      ? HomePluginSearchView(
+                          key: const ValueKey('home_plugin_search'),
+                          scrollController: _searchScrollController,
+                          topPadding: isDesktop
+                              ? 16.0
+                              : (72.0 + MediaQuery.of(context).padding.top),
+                          bottomPadding:
+                              84.0 + MediaQuery.of(context).padding.bottom,
+                          searchQuery: _searchController.text.trim().isNotEmpty
+                              ? _searchController.text.trim()
+                              : searchQuery.trim(),
+                          publicLinks: _cachedFilteredLinks,
+                          publicAlbums: _cachedFilteredAlbums,
+                          onOpenLink: (link) => _openPlayer(context, link),
+                          onClearSearch: () {
+                            FocusScope.of(context).unfocus();
+                            setState(() {
+                              _isSearching = false;
+                              _searchController.clear();
+                            });
+                            context.read<LinkProvider>().setSearchQuery("");
+                          },
+                        )
+                      : CustomScrollView(
+                          key: const ValueKey('home_feed_scroll'),
+                          physics: const BouncingScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
+                          ),
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(1000.0),
+                          controller: _scrollController,
+                          slivers: [
                   // Spacer for normal top header on mobile (58px header + 14px gap), or compact top spacing on desktop
                   SliverToBoxAdapter(
                     child: SizedBox(
@@ -1138,7 +1219,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                   ),
 
                   // ── Quick Search Chips on Phone when Search Box is Open ───
-                  if (!isDesktop && _isSearching && !isSearchActive)
+                  if (!isDesktop && _isSearching)
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
@@ -1188,7 +1269,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                             TextSelection.fromPosition(
                                           TextPosition(offset: tag.length),
                                         );
-                                        linkProvider.setSearchQuery(tag);
+                                        context
+                                            .read<LinkProvider>()
+                                            .setSearchQuery(tag);
                                         setState(() {});
                                       },
                                       child: Container(
@@ -1232,8 +1315,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                           scrollDirection: Axis.horizontal,
                           child: Row(
                             children: AppConstants.categories.map((cat) {
-                              final isSelected =
-                                  linkProvider.selectedCategory == cat;
+                              final isSelected = selectedCategory == cat;
                               return Padding(
                                 padding: const EdgeInsets.only(right: 8),
                                 child: AnimatedPressable(
@@ -1275,7 +1357,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                         const WatchPartyLobbyScreen(),
                                       );
                                     } else {
-                                      linkProvider.setCategory(cat);
+                                      context.read<LinkProvider>().setCategory(cat);
                                     }
                                   },
                                   child: AnimatedContainer(
@@ -1331,204 +1413,121 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                     ),
 
                   // ── CNEVOZ Homepage Sections Matching Screenshot 3 ────────
-                  if (!isSearchActive) ...[
-                    // 1. Categories Icons Row (All, Movies, Series, Anime, Live, Party)
-                    SliverToBoxAdapter(
-                      child: _CnevozCategoryIconsRow(
-                        selectedCategory: linkProvider.selectedCategory,
-                        onSelectCategory: (cat) {
-                          if (cat == "Movies") {
-                            AppRouter.push(
-                              context,
-                              const FrameXTVCatalogScreen(
-                                initialCategory: FrameXTVCategoryType.movies,
-                              ),
-                            );
-                          } else if (cat == "Series") {
-                            AppRouter.push(
-                              context,
-                              const FrameXTVCatalogScreen(
-                                initialCategory: FrameXTVCategoryType.series,
-                              ),
-                            );
-                          } else if (cat == "Anime") {
-                            AppRouter.push(
-                              context,
-                              const FrameXTVCatalogScreen(
-                                initialCategory: FrameXTVCategoryType.anime,
-                              ),
-                            );
-                          } else if (cat == "Live") {
-                            AppRouter.push(
-                              context,
-                              const LiveTvScreen(),
-                            );
-                          } else if (cat == "Party") {
-                            AppRouter.push(
-                              context,
-                              const WatchPartyLobbyScreen(),
-                            );
-                          } else {
-                            linkProvider.setCategory(cat);
-                          }
-                        },
-                      ),
-                    ),
-
-                    // 2. Continue Watching Section (only rendered when user has items in watch history)
-                    if (history.isNotEmpty) ...[
-                      SliverToBoxAdapter(
-                        child: SizedBox(height: (!isDesktop && !isTablet) ? 12 : 18),
-                      ),
-                      SliverToBoxAdapter(
-                        child: _CnevozContinueWatchingSection(
-                          history: history,
-                          onOpenLink: (link) => _openPlayer(context, link),
-                          onRefreshHistory: _loadLocalHistory,
-                        ),
-                      ),
-                    ],
-
-                    SliverToBoxAdapter(
-                      child: SizedBox(height: (!isDesktop && !isTablet) ? 12 : 18),
-                    ),
-
-                    // 3. Trending Now Section
-                    const SliverToBoxAdapter(
-                      child: _CnevozTrendingNowSection(),
-                    ),
-
-                    SliverToBoxAdapter(
-                      child: SizedBox(height: (!isDesktop && !isTablet) ? 14 : 20),
-                    ),
-
-                    // 4. Installed Plugins & Extensions Section
-                    SliverToBoxAdapter(
-                      child: HomeInstalledPluginsSection(
-                        onManagePlugins: () {
+                  // 1. Categories Icons Row (All, Movies, Series, Anime, Live, Party)
+                  SliverToBoxAdapter(
+                    child: _CnevozCategoryIconsRow(
+                      selectedCategory: selectedCategory,
+                      onSelectCategory: (cat) {
+                        if (cat == "Movies") {
                           AppRouter.push(
                             context,
-                            const PluginsScreen(),
-                          ).then((_) {
-                            if (mounted) {
-                              setState(() {});
-                              _loadEnabledPluginsFeed();
-                            }
-                          });
-                        },
-                      ),
+                            const FrameXTVCatalogScreen(
+                              initialCategory: FrameXTVCategoryType.movies,
+                            ),
+                          );
+                        } else if (cat == "Series") {
+                          AppRouter.push(
+                            context,
+                            const FrameXTVCatalogScreen(
+                              initialCategory: FrameXTVCategoryType.series,
+                            ),
+                          );
+                        } else if (cat == "Anime") {
+                          AppRouter.push(
+                            context,
+                            const FrameXTVCatalogScreen(
+                              initialCategory: FrameXTVCategoryType.anime,
+                            ),
+                          );
+                        } else if (cat == "Live") {
+                          AppRouter.push(
+                            context,
+                            const LiveTvScreen(),
+                          );
+                        } else if (cat == "Party") {
+                          AppRouter.push(
+                            context,
+                            const WatchPartyLobbyScreen(),
+                          );
+                        } else {
+                          context.read<LinkProvider>().setCategory(cat);
+                        }
+                      },
                     ),
-                  ],
+                  ),
 
-                  // ── Favourite Channels Section (Shown when Live category selected) ────────
-                  if (!isSearchActive &&
-                      favouriteChannels.isNotEmpty &&
-                      linkProvider.selectedCategory == "Live") ...[
-                    SliverToBoxAdapter(
-                      child: _SectionHeader(
-                        icon: Icons.favorite_rounded,
-                        title: "Favourite Channels",
-                        subtitle: "${favouriteChannels.length} saved channels",
-                        color: const Color(0xFFF43F5E),
-                      ),
+                  // 2. Continue Watching Section (isolated provider & history observer)
+                  SliverToBoxAdapter(
+                    child: _CnevozContinueWatchingSection(
+                      refreshSignal: _historyRefreshTick,
+                      topSpacing: (!isDesktop && !isTablet) ? 12 : 18,
+                      onOpenLink: (link) => _openPlayer(context, link),
                     ),
-                    SliverToBoxAdapter(
-                      child: SizedBox(
-                        height: 110,
-                        child: ListView.builder(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.only(left: 14, right: 6),
-                          itemCount: favouriteChannels.length,
-                          itemBuilder: (context, index) {
-                            final ch = favouriteChannels[index];
-                            return _FavChannelCard(
-                              channel: ch,
-                              onTap: () => _openChannel(context, ch),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                    const SliverToBoxAdapter(child: SizedBox(height: 6)),
-                  ],
+                  ),
 
-                  // ── History Section (Desktop Only) ──────────────────────────
-                  if (isDesktop && !isSearchActive && history.isNotEmpty) ...[
-                    SliverToBoxAdapter(
-                      child: _SectionHeader(
-                        icon: Icons.history_rounded,
-                        title: "Recently Viewed",
-                        subtitle: "${history.length} recent streams",
-                        color: const Color(0xFF818CF8),
-                        actionLabel: "History",
-                        actionIcon: Icons.history_rounded,
-                        onViewAll: () => AppRouter.push(
+                  SliverToBoxAdapter(
+                    child: SizedBox(height: (!isDesktop && !isTablet) ? 12 : 18),
+                  ),
+
+                  // 3. Trending Now Section
+                  const SliverToBoxAdapter(
+                    child: _CnevozTrendingNowSection(),
+                  ),
+
+                  SliverToBoxAdapter(
+                    child: SizedBox(height: (!isDesktop && !isTablet) ? 14 : 20),
+                  ),
+
+                  // 4. Installed Plugins & Extensions Section
+                  SliverToBoxAdapter(
+                    child: HomeInstalledPluginsSection(
+                      onManagePlugins: () {
+                        AppRouter.push(
                           context,
-                          const HistoryScreen(),
-                        ),
-                      ),
+                          const PluginsScreen(),
+                        ).then((_) {
+                          if (mounted) {
+                            setState(() {});
+                            _loadEnabledPluginsFeed();
+                          }
+                        });
+                      },
                     ),
-                    SliverToBoxAdapter(
-                      child: SizedBox(
-                        height: 220,
-                        child: ListView.builder(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.only(left: 14, right: 6),
-                          itemCount: history.length,
-                          itemBuilder: (context, index) => _HorizontalCard(
-                            link: history[index],
-                            badge: "RECENT",
-                            badgeIcon: Icons.history_rounded,
-                            badgeColor: const Color(0xFF818CF8),
-                            onTap: () => _openPlayer(context, history[index]),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SliverToBoxAdapter(child: SizedBox(height: 6)),
-                  ],
+                  ),
 
-                  // ── Search Mode: Federated Multi-Plugin Systematic Search View ────────
-                  if (isSearchActive) ...[
+                  // ── Favourite Channels Section (Shown when Live category selected, isolated) ────────
+                  if (selectedCategory == "Live")
                     SliverToBoxAdapter(
-                      child: HomePluginSearchView(
-                        searchQuery: _searchController.text.trim().isNotEmpty
-                            ? _searchController.text.trim()
-                            : linkProvider.searchQuery.trim(),
-                        publicLinks: publicLinks,
-                        publicAlbums: filteredPublicAlbums,
-                        onOpenLink: (link) => _openPlayer(context, link),
-                        onClearSearch: () {
-                          FocusScope.of(context).unfocus();
-                          setState(() {
-                            _isSearching = false;
-                            _searchController.clear();
-                          });
-                          linkProvider.setSearchQuery("");
-                        },
+                      child: _FavouriteChannelsSliverSection(
+                        onOpenChannel: (ch) => _openChannel(context, ch),
                       ),
                     ),
-                  ] else ...[
-                    // ── All Links / Search Results Section Header ────────────────────────
+
+                  // ── History Section (Desktop Only, isolated) ──────────────────────────
+                  if (isDesktop)
+                    SliverToBoxAdapter(
+                      child: _DesktopRecentlyViewedSection(
+                        refreshSignal: _historyRefreshTick,
+                        onOpenLink: (link) => _openPlayer(context, link),
+                      ),
+                    ),
+
+                  // ── Public Feed Section Header ────────────────────────
                   SliverToBoxAdapter(
                     child: _SectionHeader(
-                      icon: isSearchActive
-                          ? Icons.search_rounded
-                          : Icons.public_rounded,
-                      title: isSearchActive ? "Search Results" : "Public Feed",
-                      subtitle: isSearchActive
-                          ? "Showing ${feedEntries.length} items matching '${linkProvider.searchQuery}'"
-                          : "",
+                      icon: Icons.public_rounded,
+                      title: "Public Feed",
+                      subtitle: "",
                       color: theme.primaryColor,
-                      actionLabel: (!isDesktop && !isTablet && !isSearchActive)
+                      actionLabel: (!isDesktop && !isTablet)
                           ? (_isCompactFeedGrid ? "List" : "Grid")
                           : null,
-                      actionIcon: (!isDesktop && !isTablet && !isSearchActive)
+                      actionIcon: (!isDesktop && !isTablet)
                           ? (_isCompactFeedGrid
                                 ? Icons.view_agenda_rounded
                                 : Icons.grid_view_rounded)
                           : null,
-                      onViewAll: (!isDesktop && !isTablet && !isSearchActive)
+                      onViewAll: (!isDesktop && !isTablet)
                           ? () {
                               HapticFeedback.selectionClick();
                               setState(() {
@@ -1548,6 +1547,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                       onSelectFilter: (filterId) {
                         setState(() {
                           _selectedFeedFilter = filterId;
+                          _masonryCacheGeneration++;
                           _bumpCacheVersion();
                         });
                       },
@@ -1563,7 +1563,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                   ),
 
                   // ── Public Feed List (Video Links + Public Albums + Plugins Interspersed) ──
-                  if ((linkProvider.isLoading || _isLoadingPlugins || !_initialDataLoaded) &&
+                  if ((isLinksLoading || _isLoadingPlugins || !_initialDataLoaded) &&
                       feedEntries.isEmpty) ...[
                     _buildPinterestSkeletonSliver(
                       isDesktop: isDesktop,
@@ -1645,7 +1645,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                 ),
                                 const SizedBox(height: 16),
                                 Text(
-                                  "No items available in '${linkProvider.selectedCategory}'",
+                                  "No items available in '$selectedCategory'",
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     color: AppColors.textPrimary,
@@ -1774,7 +1774,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                         const PluginsScreen(),
                                       ),
                                     ),
-                                    if (linkProvider.selectedCategory != "All")
+                                    if (selectedCategory != "All")
                                       OutlinedButton.icon(
                                         style: OutlinedButton.styleFrom(
                                           foregroundColor: AppColors.primary,
@@ -1803,8 +1803,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                             fontSize: 13,
                                           ),
                                         ),
-                                        onPressed: () =>
-                                            linkProvider.setCategory("All"),
+                                        onPressed: () => context
+                                            .read<LinkProvider>()
+                                            .setCategory("All"),
                                       ),
                                   ],
                                 ),
@@ -1822,18 +1823,18 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                       isDesktop: isDesktop,
                       isTablet: isTablet,
                       hPad: hPad,
-                      authUser: authUser,
+                      authUid: authUid,
                       isAdmin: isAdmin,
                     ),
 
                     // ── Infinite Scroll Loading Skeleton / Indicator ──
-                    if (!isSearchActive && _isLoadingMore) ...[
+                    if (_isLoadingMore) ...[
                       _buildPinterestSkeletonSliver(
                         isDesktop: isDesktop,
                         isTablet: isTablet,
                         rowsPerCol: 1,
                       ),
-                    ] else if (!isSearchActive && _displayedCount < feedEntries.length)
+                    ] else if (_displayedCount < feedEntries.length)
                       SliverToBoxAdapter(
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 22),
@@ -1863,7 +1864,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                           ),
                         ),
                       )
-                    else if (!isSearchActive && feedEntries.isNotEmpty)
+                    else if (feedEntries.isNotEmpty)
                       SliverToBoxAdapter(
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -1895,7 +1896,6 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                         ),
                       ),
                   ],
-                ],
 
                   SliverToBoxAdapter(
                     child: SizedBox(
@@ -1928,31 +1928,26 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                   builder: (context) {
                     final topPadding = MediaQuery.of(context).padding.top;
                     final isLight = theme.isLightTheme;
-                    return ClipRect(
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                        child: Container(
-                          height: 58.0 + topPadding,
-                          padding: EdgeInsets.fromLTRB(
-                            16,
-                            topPadding + 4,
-                            16,
-                            6,
+                    return Container(
+                      height: 58.0 + topPadding,
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        topPadding + 4,
+                        16,
+                        6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.surfaceColor.withValues(
+                          alpha: isLight ? 0.98 : 0.97,
+                        ),
+                        border: Border(
+                          bottom: BorderSide(
+                            color: AppColors.glassBorder,
+                            width: 1.0,
                           ),
-                          decoration: BoxDecoration(
-                            color: isLight
-                                ? Colors.white.withValues(alpha: 0.96)
-                                : theme.surfaceColor.withValues(alpha: 0.95),
-                            border: Border(
-                              bottom: BorderSide(
-                                color: isLight
-                                    ? const Color(0xFFE2E8F0)
-                                    : theme.glassBorderColor,
-                                width: 1.0,
-                              ),
-                            ),
-                          ),
-                          child: AnimatedSwitcher(
+                        ),
+                      ),
+                      child: AnimatedSwitcher(
                             duration: const Duration(milliseconds: 220),
                             transitionBuilder:
                                 (Widget child, Animation<double> animation) {
@@ -2004,7 +1999,8 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                                     autofocus: true,
                                                     onChanged: (val) {
                                                       setState(() {
-                                                        linkProvider
+                                                        context
+                                                            .read<LinkProvider>()
                                                             .setSearchQuery(
                                                               val,
                                                             );
@@ -2064,7 +2060,8 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                                   GestureDetector(
                                                     onTap: () {
                                                       _searchController.clear();
-                                                      linkProvider
+                                                      context
+                                                          .read<LinkProvider>()
                                                           .setSearchQuery("");
                                                       setState(() {});
                                                     },
@@ -2093,7 +2090,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                               _isSearching = false;
                                               _searchController.clear();
                                             });
-                                            linkProvider.setSearchQuery("");
+                                            context
+                                                .read<LinkProvider>()
+                                                .setSearchQuery("");
                                           },
                                           child: Padding(
                                             padding: const EdgeInsets.symmetric(
@@ -2146,7 +2145,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                           builder: (context, chatProv, notifStore, _) {
                                             final incomingCount = chatProv
                                                 .getPendingRequestsCount(
-                                                  authUser.uid,
+                                                  authUid,
                                                 );
                                             final totalBadge = incomingCount + notifStore.unreadCount;
 
@@ -2170,9 +2169,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                     ),
                                   ),
                           ),
-                        ),
-                      ),
-                    );
+                        );
                   },
                 ),
               ),
@@ -2336,9 +2333,7 @@ class _HeaderActionButtonState extends State<_HeaderActionButton>
                               color: const Color(0xFF1689D5),
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: isLight
-                                    ? Colors.white
-                                    : const Color(0xFF1E293B),
+                                color: AppColors.surface,
                                 width: 1.5,
                               ),
                             ),
@@ -2365,6 +2360,19 @@ class _FeedEntry {
 
   _FeedEntry({this.link, this.album, this.pluginItem, this.plugin})
     : assert(link != null || album != null || pluginItem != null);
+
+  String get uniqueKey {
+    if (link != null) {
+      final id = link!.id.isNotEmpty ? link!.id : link!.originalUrl;
+      return 'link_$id';
+    }
+    if (album != null) {
+      return 'album_${album!.id}';
+    }
+    final p = pluginItem!;
+    final id = p.id.isNotEmpty ? p.id : p.originalUrl;
+    return 'plugin_${p.pluginId}_$id';
+  }
 
   /// Returns true if this entry represents a Movie, TV Series, or vertical portrait item.
   bool get isPortraitMovie {
@@ -2625,7 +2633,7 @@ class _PublicFeedPluginsSubHeader extends StatelessWidget {
               label,
               style: TextStyle(
                 color: isSelected
-                    ? (theme.isLightMode ? accentColor : Colors.white)
+                    ? (theme.isLightMode ? accentColor : AppColors.textPrimary)
                     : AppColors.textSecondary,
                 fontSize: 11,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
@@ -2734,7 +2742,7 @@ class _PublicFeedPluginsSubHeader extends StatelessWidget {
               plugin.cleanDisplayName,
               style: TextStyle(
                 color: isSelected
-                    ? (theme.isLightMode ? accentColor : Colors.white)
+                    ? (theme.isLightMode ? accentColor : AppColors.textPrimary)
                     : AppColors.textSecondary,
                 fontSize: 11,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
@@ -2806,25 +2814,26 @@ class _PinterestSkeletonCard extends StatefulWidget {
 
 class _PinterestSkeletonCardState extends State<_PinterestSkeletonCard>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
+  AnimationController? _localCtrl;
 
   @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
+  void dispose() {
+    _localCtrl?.dispose();
+    super.dispose();
+  }
+
+  AnimationController _getOrCreateLocalController() {
+    return _localCtrl ??= AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
     )..repeat();
   }
 
   @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
+    final scopedAnim = ShimmerScope.maybeOf(context);
+    final Animation<double> activeAnim =
+        scopedAnim ?? _getOrCreateLocalController();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final base = isDark ? const Color(0xFF171A26) : Colors.grey.shade200;
     final highlight = isDark
@@ -2841,9 +2850,12 @@ class _PinterestSkeletonCardState extends State<_PinterestSkeletonCard>
             child: AspectRatio(
               aspectRatio: widget.aspectRatio,
               child: AnimatedBuilder(
-                animation: _ctrl,
+                animation: activeAnim,
                 builder: (context, _) {
-                  final slide = (_ctrl.value * 2.4) - 1.2;
+                  final double t = scopedAnim != null
+                      ? ((activeAnim.value + 1.5) / 4.0).clamp(0.0, 1.0)
+                      : activeAnim.value;
+                  final slide = (t * 2.4) - 1.2;
                   return Container(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
@@ -2884,7 +2896,7 @@ class _PinterestSkeletonCardState extends State<_PinterestSkeletonCard>
 class _FeedItemAnimator extends StatefulWidget {
   final int index;
   final Widget child;
-  const _FeedItemAnimator({required this.index, required this.child});
+  const _FeedItemAnimator({super.key, required this.index, required this.child});
 
   @override
   State<_FeedItemAnimator> createState() => _FeedItemAnimatorState();
@@ -2900,7 +2912,7 @@ class _FeedItemAnimatorState extends State<_FeedItemAnimator>
   @override
   void initState() {
     super.initState();
-    // Animate the first 8 items with smooth cascading entrance
+    // Only animate the first 8 items on initial load; items >= 8 skip animation entirely
     if (widget.index < 8) {
       final delay = Duration(milliseconds: widget.index * 40);
       _ctrl = AnimationController(
@@ -2938,18 +2950,20 @@ class _FeedItemAnimatorState extends State<_FeedItemAnimator>
 
   @override
   Widget build(BuildContext context) {
-    if (_ctrl == null || _opacity == null || _slide == null || _scale == null) {
-      return RepaintBoundary(child: widget.child);
+    if (widget.index >= 8 ||
+        _ctrl == null ||
+        _opacity == null ||
+        _slide == null ||
+        _scale == null) {
+      return widget.child;
     }
-    return RepaintBoundary(
-      child: FadeTransition(
-        opacity: _opacity!,
-        child: SlideTransition(
-          position: _slide!,
-          child: ScaleTransition(
-            scale: _scale!,
-            child: widget.child,
-          ),
+    return FadeTransition(
+      opacity: _opacity!,
+      child: SlideTransition(
+        position: _slide!,
+        child: ScaleTransition(
+          scale: _scale!,
+          child: widget.child,
         ),
       ),
     );
@@ -3035,26 +3049,16 @@ class _CnevozCategoryIconsRow extends StatelessWidget {
           final activeBg = theme.isLightTheme
               ? theme.primaryColor.withValues(alpha: 0.16)
               : theme.primaryColor.withValues(alpha: 0.22);
-          final inactiveBg = theme.isLightTheme
-              ? Colors.white
-              : theme.cardBgColor;
+          final inactiveBg = AppColors.cardBg;
           final activeBorder = theme.isLightTheme
               ? theme.primaryColor.withValues(alpha: 0.40)
               : theme.primaryColor.withValues(alpha: 0.55);
-          final inactiveBorder = theme.isLightTheme
-              ? const Color(0xFFE5E7EB)
-              : theme.glassBorderColor;
+          final inactiveBorder = AppColors.glassBorder;
           final activeColor = theme.primaryColor;
-          final inactiveColor = theme.isLightTheme
-              ? const Color(0xFF4B5563)
-              : theme.textSecondaryColor;
+          final inactiveColor = AppColors.textSecondary;
           final textColor = isSelected
-              ? (theme.isLightTheme
-                    ? const Color(0xFF111827)
-                    : theme.textPrimaryColor)
-              : (theme.isLightTheme
-                    ? const Color(0xFF4B5563)
-                    : theme.textSecondaryColor);
+              ? AppColors.textPrimary
+              : AppColors.textSecondary;
 
           return AnimatedPressable(
             scaleFactor: 0.90,
@@ -3139,20 +3143,95 @@ class _ContinueWatchingData {
   });
 }
 
-/// 2. Continue Watching Horizontal Cards Section (Bound to Real User Watch History)
-class _CnevozContinueWatchingSection extends StatelessWidget {
-  final List<LinkModel> history;
+/// Shared helper to merge local WatchHistoryService entries with provider history
+List<LinkModel> _mergeWatchHistory(
+  List<WatchEntry> localEntries,
+  List<LinkModel> providerHistory,
+) {
+  final syncLocal = WatchHistoryService.getDedupedEntriesSync(includeTemp: true);
+  final activeLocal = (syncLocal.isEmpty && providerHistory.isEmpty)
+      ? <WatchEntry>[]
+      : (localEntries.isNotEmpty ? localEntries : syncLocal);
+
+  final Map<String, LinkModel> mergedHistoryMap = {};
+  for (final e in activeLocal) {
+    if (e.title.isNotEmpty || e.originalUrl.isNotEmpty) {
+      final lm = e.toLinkModel();
+      final key = lm.id.isNotEmpty ? lm.id : lm.originalUrl;
+      if (key.isNotEmpty) mergedHistoryMap[key] = lm;
+    }
+  }
+  for (final l in providerHistory) {
+    final key = l.id.isNotEmpty ? l.id : l.originalUrl;
+    if (key.isNotEmpty && !mergedHistoryMap.containsKey(key)) {
+      mergedHistoryMap[key] = l;
+    }
+  }
+  return mergedHistoryMap.values.take(12).toList();
+}
+
+/// 2. Continue Watching Horizontal Cards Section (Isolated Watch History Observer)
+class _CnevozContinueWatchingSection extends StatefulWidget {
+  final ValueNotifier<int> refreshSignal;
+  final double topSpacing;
   final ValueChanged<LinkModel> onOpenLink;
-  final VoidCallback? onRefreshHistory;
 
   const _CnevozContinueWatchingSection({
-    required this.history,
+    required this.refreshSignal,
+    required this.topSpacing,
     required this.onOpenLink,
-    this.onRefreshHistory,
   });
 
   @override
+  State<_CnevozContinueWatchingSection> createState() =>
+      _CnevozContinueWatchingSectionState();
+}
+
+class _CnevozContinueWatchingSectionState
+    extends State<_CnevozContinueWatchingSection> {
+  List<WatchEntry> _localHistory =
+      WatchHistoryService.getDedupedEntriesSync(includeTemp: true);
+
+  @override
+  void initState() {
+    super.initState();
+    WatchHistoryService.onHistoryChanged.addListener(_onHistoryChanged);
+    widget.refreshSignal.addListener(_reloadHistory);
+    _reloadHistory();
+  }
+
+  @override
+  void dispose() {
+    WatchHistoryService.onHistoryChanged.removeListener(_onHistoryChanged);
+    widget.refreshSignal.removeListener(_reloadHistory);
+    super.dispose();
+  }
+
+  void _onHistoryChanged() {
+    if (!mounted) return;
+    setState(() {
+      _localHistory = WatchHistoryService.getDedupedEntriesSync(
+        includeTemp: true,
+      );
+    });
+    _reloadHistory();
+  }
+
+  Future<void> _reloadHistory() async {
+    try {
+      final entries = await WatchHistoryService.loadDeduped(includeTemp: true);
+      if (mounted) {
+        setState(() => _localHistory = entries);
+      }
+    } catch (_) {}
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final providerHistory = context.select<LinkProvider, List<LinkModel>>(
+      (p) => p.watchHistoryLinks,
+    );
+    final history = _mergeWatchHistory(_localHistory, providerHistory);
     if (history.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -3216,6 +3295,7 @@ class _CnevozContinueWatchingSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        SizedBox(height: widget.topSpacing),
         // Section Header Row
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -3236,7 +3316,7 @@ class _CnevozContinueWatchingSection extends StatelessWidget {
                   AppRouter.push(
                     context,
                     const HistoryScreen(),
-                  ).then((_) => onRefreshHistory?.call());
+                  ).then((_) => _reloadHistory());
                 },
                 behavior: HitTestBehavior.opaque,
                 child: Row(
@@ -3275,37 +3355,42 @@ class _CnevozContinueWatchingSection extends StatelessWidget {
               final item = cards[index];
               return AnimatedPressable(
                 scaleFactor: 0.96,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(18),
                 onTap: () {
                   if (item.link != null) {
-                    onOpenLink(item.link!);
+                    widget.onOpenLink(item.link!);
                   }
                 },
                 child: Container(
                   width: 260,
                   margin: const EdgeInsets.only(right: 14),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(18),
                     color: const Color(0xFF111827),
+                    border: Border.all(
+                      color: theme.glassBorderColor.withValues(alpha: 0.5),
+                      width: 0.8,
+                    ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.16),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
+                        color: Colors.black.withValues(alpha: 0.14),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
                       ),
                     ],
                   ),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(18),
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
                         FastNetworkImage(
                           imageUrl: item.imageUrl,
                           videoUrl: item.videoUrl,
-                          fit: BoxFit.contain,
-                          showFullWithBlur: true,
-                          memCacheWidth: 600,
+                          fit: BoxFit.cover,
+                          showFullWithBlur: false,
+                          enhanceQuality: false,
+                          memCacheWidth: 480,
                         ),
                         Positioned.fill(
                           child: DecoratedBox(
@@ -3805,17 +3890,13 @@ class _CnevozTrendingNowSectionState extends State<_CnevozTrendingNowSection> {
                                   vertical: 1.2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: theme.isLightTheme
-                                      ? const Color(0xFFE2E8F0)
-                                      : Colors.white.withValues(alpha: 0.12),
+                                  color: AppColors.surfaceLight,
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: Text(
                                   entry.year,
                                   style: TextStyle(
-                                    color: theme.isLightTheme
-                                        ? const Color(0xFF334155)
-                                        : Colors.white.withValues(alpha: 0.90),
+                                    color: AppColors.textSecondary,
                                     fontSize: 10,
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: 0.2,
@@ -3852,12 +3933,10 @@ class _CnevozTrendingNowSectionState extends State<_CnevozTrendingNowSection> {
             child: Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: theme.isLightTheme ? Colors.white : theme.cardBgColor,
+                color: AppColors.cardBg,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: theme.isLightTheme
-                      ? const Color(0xFFE5E7EB)
-                      : theme.glassBorderColor,
+                  color: AppColors.glassBorder,
                 ),
               ),
               child: Row(
@@ -4235,7 +4314,7 @@ class _HorizontalCardState extends State<_HorizontalCard> {
       onExit: (_) => setState(() => _isHovered = false),
       child: AnimatedPressable(
         scaleFactor: 0.95,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         onTap: widget.onTap,
         child: AnimatedScale(
           scale: _isHovered ? 1.025 : 1.0,
@@ -4246,7 +4325,7 @@ class _HorizontalCardState extends State<_HorizontalCard> {
             height: 206,
             margin: const EdgeInsets.only(right: 12, bottom: 4),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(18),
               color: AppColors.cardBg,
               border: Border.all(
                 color: _isHovered
@@ -4257,15 +4336,15 @@ class _HorizontalCardState extends State<_HorizontalCard> {
               boxShadow: [
                 BoxShadow(
                   color: _isHovered
-                      ? const Color(0xFF818CF8).withValues(alpha: 0.22)
+                      ? const Color(0xFF818CF8).withValues(alpha: 0.20)
                       : AppColors.shadowColor,
-                  blurRadius: _isHovered ? 14 : 8,
-                  offset: const Offset(0, 4),
+                  blurRadius: _isHovered ? 12 : 8,
+                  offset: const Offset(0, 3),
                 ),
               ],
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(18),
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -4273,8 +4352,9 @@ class _HorizontalCardState extends State<_HorizontalCard> {
                   hasThumb
                       ? FastNetworkImage(
                           imageUrl: link.thumbnailUrl,
-                          fit: BoxFit.contain,
-                          showFullWithBlur: true,
+                          fit: BoxFit.cover,
+                          showFullWithBlur: false,
+                          enhanceQuality: false,
                           memCacheWidth: 400,
                         )
                       : _PlaceholderThumb(
@@ -4547,6 +4627,142 @@ class _HorizontalCardState extends State<_HorizontalCard> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Isolated Favourite Channels Section (watches FavouriteChannelsProvider only)
+class _FavouriteChannelsSliverSection extends StatelessWidget {
+  final ValueChanged<ChannelModel> onOpenChannel;
+  const _FavouriteChannelsSliverSection({required this.onOpenChannel});
+
+  @override
+  Widget build(BuildContext context) {
+    final favouriteChannels = context.select<FavouriteChannelsProvider, List<ChannelModel>>(
+      (p) => p.favourites,
+    );
+    if (favouriteChannels.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _SectionHeader(
+          icon: Icons.favorite_rounded,
+          title: "Favourite Channels",
+          subtitle: "${favouriteChannels.length} saved channels",
+          color: const Color(0xFFF43F5E),
+        ),
+        SizedBox(
+          height: 110,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.only(left: 14, right: 6),
+            itemCount: favouriteChannels.length,
+            itemBuilder: (context, index) {
+              final ch = favouriteChannels[index];
+              return _FavChannelCard(
+                channel: ch,
+                onTap: () => onOpenChannel(ch),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 6),
+      ],
+    );
+  }
+}
+
+/// Isolated Desktop Recently Viewed Section (watches watchHistoryLinks only)
+class _DesktopRecentlyViewedSection extends StatefulWidget {
+  final ValueNotifier<int> refreshSignal;
+  final ValueChanged<LinkModel> onOpenLink;
+  const _DesktopRecentlyViewedSection({
+    required this.refreshSignal,
+    required this.onOpenLink,
+  });
+
+  @override
+  State<_DesktopRecentlyViewedSection> createState() =>
+      _DesktopRecentlyViewedSectionState();
+}
+
+class _DesktopRecentlyViewedSectionState
+    extends State<_DesktopRecentlyViewedSection> {
+  List<WatchEntry> _localHistory =
+      WatchHistoryService.getDedupedEntriesSync(includeTemp: true);
+
+  @override
+  void initState() {
+    super.initState();
+    WatchHistoryService.onHistoryChanged.addListener(_onHistoryChanged);
+    widget.refreshSignal.addListener(_reloadHistory);
+  }
+
+  @override
+  void dispose() {
+    WatchHistoryService.onHistoryChanged.removeListener(_onHistoryChanged);
+    widget.refreshSignal.removeListener(_reloadHistory);
+    super.dispose();
+  }
+
+  void _onHistoryChanged() {
+    if (!mounted) return;
+    setState(() {
+      _localHistory = WatchHistoryService.getDedupedEntriesSync(
+        includeTemp: true,
+      );
+    });
+  }
+
+  Future<void> _reloadHistory() async {
+    try {
+      final entries = await WatchHistoryService.loadDeduped(includeTemp: true);
+      if (mounted) {
+        setState(() => _localHistory = entries);
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final providerHistory = context.select<LinkProvider, List<LinkModel>>(
+      (p) => p.watchHistoryLinks,
+    );
+    final history = _mergeWatchHistory(_localHistory, providerHistory);
+    if (history.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _SectionHeader(
+          icon: Icons.history_rounded,
+          title: "Recently Viewed",
+          subtitle: "${history.length} recent streams",
+          color: const Color(0xFF818CF8),
+          actionLabel: "History",
+          actionIcon: Icons.history_rounded,
+          onViewAll: () => AppRouter.push(context, const HistoryScreen()),
+        ),
+        SizedBox(
+          height: 220,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.only(left: 14, right: 6),
+            itemCount: history.length,
+            itemBuilder: (context, index) => _HorizontalCard(
+              link: history[index],
+              badge: "RECENT",
+              badgeIcon: Icons.history_rounded,
+              badgeColor: const Color(0xFF818CF8),
+              onTap: () => widget.onOpenLink(history[index]),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+      ],
     );
   }
 }
@@ -5245,12 +5461,6 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
     _loadFeaturedMovies();
   }
 
-  @override
-  void didUpdateWidget(covariant _InstagramStoryBar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _loadFeaturedMovies();
-  }
-
   String _cleanStoryTitle(String title) {
     var t = title
         .replaceAll(RegExp(r'^Download\s+', caseSensitive: false), '')
@@ -5668,25 +5878,44 @@ class _StoryAvatar extends StatefulWidget {
 
 class _StoryAvatarState extends State<_StoryAvatar>
     with SingleTickerProviderStateMixin {
-  late AnimationController _pulseController;
-  late Animation<double> _pulseAnimation;
+  AnimationController? _pulseController;
+  Animation<double>? _pulseAnimation;
   bool _isPressed = false;
 
   @override
   void initState() {
     super.initState();
+    if (widget.badgeText == 'LIVE') {
+      _initPulse();
+    }
+  }
+
+  void _initPulse() {
+    if (_pulseController != null) return;
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
     )..repeat(reverse: true);
     _pulseAnimation = Tween<double>(begin: 0.65, end: 1.0).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
+      CurvedAnimation(parent: _pulseController!, curve: Curves.easeInOut),
     );
   }
 
   @override
+  void didUpdateWidget(covariant _StoryAvatar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.badgeText == 'LIVE' && oldWidget.badgeText != 'LIVE') {
+      _initPulse();
+    } else if (widget.badgeText != 'LIVE' && _pulseController != null) {
+      _pulseController!.dispose();
+      _pulseController = null;
+      _pulseAnimation = null;
+    }
+  }
+
+  @override
   void dispose() {
-    _pulseController.dispose();
+    _pulseController?.dispose();
     super.dispose();
   }
 
@@ -5780,7 +6009,7 @@ class _StoryAvatarState extends State<_StoryAvatar>
                             : isLiveTvAll
                             ? ClipOval(
                                 child: Container(
-                                  color: Colors.white.withValues(alpha: 0.12),
+                                  color: AppColors.surfaceLight,
                                   child: Image.asset(
                                     'assets/images/Live_TV.png',
                                     width: 52,
@@ -5816,7 +6045,7 @@ class _StoryAvatarState extends State<_StoryAvatar>
                             : hasImage
                             ? ClipOval(
                                 child: Container(
-                                  color: Colors.white.withValues(alpha: 0.12),
+                                  color: AppColors.surfaceLight,
                                   child: FastNetworkImage(
                                     imageUrl: widget.imageUrl!,
                                     width: 52,
@@ -5838,10 +6067,11 @@ class _StoryAvatarState extends State<_StoryAvatar>
                     Positioned(
                       top: -1,
                       right: -3,
-                      child: isLiveBadge
+                      child: (isLiveBadge && _pulseAnimation != null)
                           ? AnimatedBuilder(
-                              animation: _pulseAnimation,
+                              animation: _pulseAnimation!,
                               builder: (context, child) {
+                                final pulseVal = _pulseAnimation!.value;
                                 return Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 5,
@@ -5854,7 +6084,7 @@ class _StoryAvatarState extends State<_StoryAvatar>
                                         Color.lerp(
                                           Colors.redAccent,
                                           Colors.red[900],
-                                          _pulseAnimation.value,
+                                          pulseVal,
                                         )!,
                                       ],
                                     ),
@@ -5862,9 +6092,9 @@ class _StoryAvatarState extends State<_StoryAvatar>
                                     boxShadow: [
                                       BoxShadow(
                                         color: Colors.redAccent.withValues(
-                                          alpha: 0.4 * _pulseAnimation.value,
+                                          alpha: 0.4 * pulseVal,
                                         ),
-                                        blurRadius: 6 * _pulseAnimation.value,
+                                        blurRadius: 6 * pulseVal,
                                         spreadRadius: 0.5,
                                       ),
                                     ],
@@ -5873,7 +6103,7 @@ class _StoryAvatarState extends State<_StoryAvatar>
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Opacity(
-                                        opacity: _pulseAnimation.value,
+                                        opacity: pulseVal,
                                         child: const Icon(
                                           Icons.circle,
                                           color: Colors.white,

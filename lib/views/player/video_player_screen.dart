@@ -5005,6 +5005,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       return;
     }
     if (_selectedQuality == label) return;
+    if (!mounted) return;
 
     final currentPosition = _isYouTube
         ? (_youtubeController?.value.position ?? Duration.zero)
@@ -8786,9 +8787,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 const SizedBox(height: 8),
 
                 // Server List
-                Flexible(
+                SizedBox(
+                  height: (FrameXTVStreamExtractor.servers.length * 68.0 + 16)
+                      .clamp(120.0, screenHeight * 0.62),
                   child: ListView.separated(
-                    shrinkWrap: true,
                     physics: const BouncingScrollPhysics(),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
@@ -9652,9 +9654,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
                 // Qualities Body
                 if (hasHdQualities)
-                  Flexible(
+                  SizedBox(
+                    height: (availableHdQualities.length * 76.0 + 24).clamp(
+                      120.0,
+                      MediaQuery.of(ctx).size.height * 0.55,
+                    ),
                     child: ListView.separated(
-                      shrinkWrap: true,
                       physics: const BouncingScrollPhysics(),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -9713,9 +9718,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     ),
                   )
                 else
-                  Flexible(
+                  SizedBox(
+                    height: (_parsedQualities.length * 68.0 + 24).clamp(
+                      120.0,
+                      MediaQuery.of(ctx).size.height * 0.55,
+                    ),
                     child: ListView.separated(
-                      shrinkWrap: true,
                       physics: const BouncingScrollPhysics(),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -10451,9 +10459,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     ),
                   ),
                 ] else ...[
-                  Flexible(
+                  SizedBox(
+                    height: (_parsedAudioTracks.length * 68.0 + 24).clamp(
+                      120.0,
+                      MediaQuery.of(ctx).size.height * 0.55,
+                    ),
                     child: ListView.separated(
-                      shrinkWrap: true,
                       physics: const BouncingScrollPhysics(),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -10639,65 +10650,70 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 ],
               ),
               const SizedBox(height: 12),
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: options.length,
-                separatorBuilder: (_, ix) =>
-                    Divider(color: AppColors.glassBorder, height: 1),
-                itemBuilder: (context, index) {
-                  final label = options.keys.elementAt(index);
-                  final url = options[label]!;
-                  final isSelected = _selectedSubtitle == label;
+              SizedBox(
+                height: (options.length * 52.0 + 8).clamp(
+                  80.0,
+                  MediaQuery.of(ctx).size.height * 0.45,
+                ),
+                child: ListView.separated(
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: options.length,
+                  separatorBuilder: (_, ix) =>
+                      Divider(color: AppColors.glassBorder, height: 1),
+                  itemBuilder: (context, index) {
+                    final label = options.keys.elementAt(index);
+                    final url = options[label]!;
+                    final isSelected = _selectedSubtitle == label;
 
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 0,
-                    ),
-                    dense: true,
-                    leading: Icon(
-                      isSelected
-                          ? Icons.radio_button_checked_rounded
-                          : Icons.radio_button_off_rounded,
-                      color: isSelected
-                          ? Colors.amberAccent
-                          : AppColors.textMuted,
-                      size: 18,
-                    ),
-                    title: Text(
-                      label,
-                      style: TextStyle(
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 0,
+                      ),
+                      dense: true,
+                      leading: Icon(
+                        isSelected
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_off_rounded,
                         color: isSelected
                             ? Colors.amberAccent
-                            : AppColors.textPrimary,
-                        fontWeight: isSelected
-                            ? FontWeight.bold
-                            : FontWeight.w500,
-                        fontSize: 13.5,
+                            : AppColors.textMuted,
+                        size: 18,
                       ),
-                    ),
-                    subtitle: label == 'Off'
-                        ? Text(
-                            'Disable closed captions',
-                            style: TextStyle(
-                              color: AppColors.textMuted,
-                              fontSize: 11,
+                      title: Text(
+                        label,
+                        style: TextStyle(
+                          color: isSelected
+                              ? Colors.amberAccent
+                              : AppColors.textPrimary,
+                          fontWeight: isSelected
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      subtitle: label == 'Off'
+                          ? Text(
+                              'Disable closed captions',
+                              style: TextStyle(
+                                color: AppColors.textMuted,
+                                fontSize: 11,
+                              ),
+                            )
+                          : Text(
+                              'WebVTT / SRT Subtitle Track',
+                              style: TextStyle(
+                                color: AppColors.textMuted,
+                                fontSize: 11,
+                              ),
                             ),
-                          )
-                        : Text(
-                            'WebVTT / SRT Subtitle Track',
-                            style: TextStyle(
-                              color: AppColors.textMuted,
-                              fontSize: 11,
-                            ),
-                          ),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      _loadSubtitleTrack(label, url);
-                    },
-                  );
-                },
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _loadSubtitleTrack(label, url);
+                      },
+                    );
+                  },
+                ),
               ),
             ],
           ),
@@ -13051,11 +13067,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     child: AnimatedOpacity(
                       opacity: _showBrightnessHUD ? 1.0 : 0.0,
                       duration: const Duration(milliseconds: 180),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(22),
-                        child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                          child: Container(
+                      child: Container(
                             width: 44,
                             height: 160,
                             padding: const EdgeInsets.symmetric(
@@ -13063,11 +13075,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               horizontal: 8,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xE012131C),
+                              color: Colors.black.withValues(alpha: 0.65),
                               borderRadius: BorderRadius.circular(22),
                               border: Border.all(
                                 color: Colors.white.withValues(alpha: 0.16),
-                                width: 1.2,
+                                width: 1.0,
                               ),
                               boxShadow: [
                                 BoxShadow(
@@ -13166,8 +13178,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               ],
                             ),
                           ),
-                        ),
-                      ),
                     ),
                   ),
                 ),
@@ -13182,11 +13192,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     child: AnimatedOpacity(
                       opacity: _showVolumeHUD ? 1.0 : 0.0,
                       duration: const Duration(milliseconds: 180),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(22),
-                        child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                          child: Container(
+                      child: Container(
                             width: 44,
                             height: 160,
                             padding: const EdgeInsets.symmetric(
@@ -13194,11 +13200,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               horizontal: 8,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xE012131C),
+                              color: Colors.black.withValues(alpha: 0.65),
                               borderRadius: BorderRadius.circular(22),
                               border: Border.all(
                                 color: Colors.white.withValues(alpha: 0.16),
-                                width: 1.2,
+                                width: 1.0,
                               ),
                               boxShadow: [
                                 BoxShadow(
@@ -13296,8 +13302,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               ],
                             ),
                           ),
-                        ),
-                      ),
                     ),
                   ),
                 ),
@@ -13307,17 +13311,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 child: AnimatedOpacity(
                   opacity: _showSwipeHUD ? 1.0 : 0.0,
                   duration: const Duration(milliseconds: 140),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                      child: Container(
+                  child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 18,
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.24),
+                          color: Colors.black.withValues(alpha: 0.65),
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
                             color: Colors.white.withValues(alpha: 0.18),
@@ -13396,8 +13396,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           ],
                         ),
                       ),
-                    ),
-                  ),
                 ),
               ),
             if (_playerToastMessage != null)
@@ -13497,17 +13495,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               ignoring: !_showResumePrompt,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                    child: Container(
+                child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xE6101018),
+                        color: Colors.black.withValues(alpha: 0.72),
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
                           color: Colors.white.withValues(alpha: 0.22),
@@ -13662,8 +13656,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         ],
                       ),
                     ),
-                  ),
-                ),
               ),
             ),
           ),
@@ -13802,38 +13794,49 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             // Right Sidebar (~32% width): Recommendations
             Expanded(
               flex: 32,
-              child: SingleChildScrollView(
+              child: CustomScrollView(
                 physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.video_library_rounded,
-                          color: AppColors.primary,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          "Recommendations",
-                          style: TextStyle(
-                            color: AppColors.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.video_library_rounded,
+                                color: AppColors.primary,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                "Recommendations",
+                                style: TextStyle(
+                                  color: AppColors.textPrimary,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 12),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 12),
-                    _buildRecommendedVideosSection(context, linkProvider),
-                    const SizedBox(height: 40),
-                  ],
-                ),
+                  ),
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    sliver: SliverMainAxisGroup(
+                      slivers: _buildRecommendedVideosSlivers(
+                        context,
+                        linkProvider,
+                      ),
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 40)),
+                ],
               ),
             ),
           ],
@@ -13845,12 +13848,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         children: [
           playerWidget,
           Expanded(
-            child: SingleChildScrollView(
+            child: CustomScrollView(
               physics: const BouncingScrollPhysics(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [metaSection, const SizedBox(height: 30)],
-              ),
+              slivers: [
+                SliverToBoxAdapter(child: metaSection),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14.0),
+                  sliver: SliverMainAxisGroup(
+                    slivers: _buildRecommendedVideosSlivers(
+                      context,
+                      linkProvider,
+                    ),
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 30)),
+              ],
             ),
           ),
         ],
@@ -15427,12 +15439,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             ),
           ),
           const SizedBox(height: 12),
-
-          const SizedBox(height: 6),
-
-          // 6. Recommended Videos Section (Only rendered on mobile here; on desktop it lives in right sidebar)
-          if (!ResponsiveUtil.isDesktop(context))
-            _buildRecommendedVideosSection(context, linkProvider),
         ],
       ),
     );
@@ -15981,7 +15987,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// - YouTube horizontal filter pills (All, Related, Channel/Plugin, Recent, Popular)
   /// - Structured 16:9 cards with duration, channel avatar, verified badge, views, relative time
   /// - YouTube 3-dots actions bottom sheet (Play Next, Add to Queue, Save, Share)
-  Widget _buildRecommendedVideosSection(
+  List<Widget> _buildRecommendedVideosSlivers(
     BuildContext context,
     LinkProvider linkProvider,
   ) {
@@ -15994,9 +16000,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _currentHdMediaItem!.category.toLowerCase().contains('series');
 
       if (isHdSeries) {
-        return _buildHdSeriesRecommendations(context, hdProvider);
+        return _buildHdSeriesRecommendationSlivers(context, hdProvider);
       } else {
-        return _buildHdMovieRecommendations(context, hdProvider);
+        return _buildHdMovieRecommendationSlivers(context, hdProvider);
       }
     }
 
@@ -16245,9 +16251,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     final hasPlaylist = _playlist.length > 1;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+    return [
+      SliverToBoxAdapter(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
         // â”€â”€ 0. FrameXTV Series Season & Episodes Section â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         if (_isFrameXTVSeries) ...[
           const SizedBox(height: 14),
@@ -16271,14 +16279,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         ),
 
         const SizedBox(height: 14),
-
-        // â”€â”€ 3. YouTube-style Video Feed List â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-        if ((_isFetchingKamaBabaRecs ||
-                _isFetchingHotPicRecs ||
-                _isFetchingPimpBunnyRecs ||
-                _isFetchingFrameXTVRecs) &&
-            filteredVideos.isEmpty)
-          Container(
+          ],
+        ),
+      ),
+      if ((_isFetchingKamaBabaRecs ||
+              _isFetchingHotPicRecs ||
+              _isFetchingPimpBunnyRecs ||
+              _isFetchingFrameXTVRecs) &&
+          filteredVideos.isEmpty)
+        SliverToBoxAdapter(
+          child: Container(
             padding: const EdgeInsets.symmetric(vertical: 36),
             child: Center(
               child: Column(
@@ -16312,9 +16322,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 ],
               ),
             ),
-          )
-        else if (filteredVideos.isEmpty)
-          Container(
+          ),
+        )
+      else if (filteredVideos.isEmpty)
+        SliverToBoxAdapter(
+          child: Container(
             padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
             decoration: BoxDecoration(
               color: AppColors.cardBg,
@@ -16347,25 +16359,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 ),
               ],
             ),
-          )
-        else
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: filteredVideos.length,
-            separatorBuilder: (ctx, ix) => const SizedBox(height: 14),
-            itemBuilder: (context, index) {
-              final video = filteredVideos[index];
-              final isPlaying = video.id == _currentLink.id;
-              return _buildYouTubeVideoCard(
-                context,
-                video,
-                isPlaying: isPlaying,
-              );
-            },
           ),
-      ],
-    );
+        )
+      else
+        SliverList.separated(
+          itemCount: filteredVideos.length,
+          separatorBuilder: (ctx, ix) => const SizedBox(height: 14),
+          itemBuilder: (context, index) {
+            final video = filteredVideos[index];
+            final isPlaying = video.id == _currentLink.id;
+            return _buildYouTubeVideoCard(
+              context,
+              video,
+              isPlaying: isPlaying,
+            );
+          },
+        ),
+    ];
   }
 
   /// ðŸŽ¬ Structured FrameXTV Series Season & Episode Browser:
@@ -16658,10 +16668,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               ),
             )
           else
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 320),
+            SizedBox(
+              height: (_frameXtvEpisodes.length * 68.0).clamp(90.0, 320.0),
               child: ListView.separated(
-                shrinkWrap: true,
                 physics: const BouncingScrollPhysics(),
                 itemCount: _frameXtvEpisodes.length,
                 separatorBuilder: (context, index) => const SizedBox(height: 6),
@@ -17091,10 +17100,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           // Expanded Queue Items
           if (_isPlaylistQueueExpanded) ...[
             Divider(height: 1, color: AppColors.glassBorder),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 360),
+            SizedBox(
+              height: (_playlist.length * 68.0 + 16).clamp(90.0, 360.0),
               child: ListView.separated(
-                shrinkWrap: true,
                 physics: const BouncingScrollPhysics(),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
@@ -18550,9 +18558,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 ),
               ),
               const SizedBox(height: 10),
-              Flexible(
+              SizedBox(
+                height: (resolvedEp.qualities.length * 76.0 + 16).clamp(
+                  120.0,
+                  MediaQuery.of(ctx).size.height * 0.55,
+                ),
                 child: ListView.separated(
-                  shrinkWrap: true,
                   itemCount: resolvedEp.qualities.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
                   itemBuilder: (_, idx) {
@@ -18603,7 +18614,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
   }
 
-  Widget _buildHdSeriesRecommendations(
+  List<Widget> _buildHdSeriesRecommendationSlivers(
     BuildContext context,
     HdMoviesProvider hdProvider,
   ) {
@@ -18628,12 +18639,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         .take(8)
         .toList();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 18),
+    return [
+      SliverToBoxAdapter(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 18),
 
-        // 1. Header: Episodes Playlist
+            // 1. Header: Episodes Playlist
         Row(
           children: [
             Container(
@@ -18847,10 +18860,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             ),
           )
         else
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 360),
+          SizedBox(
+            height: (episodes.length * 66.0).clamp(90.0, 360.0),
             child: ListView.separated(
-              shrinkWrap: true,
               physics: const BouncingScrollPhysics(),
               itemCount: episodes.length,
               separatorBuilder: (ctx, ix) => const SizedBox(height: 8),
@@ -19063,24 +19075,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             ],
           ),
           const SizedBox(height: 12),
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: otherSeries.length,
-            separatorBuilder: (ctx, ix) => const SizedBox(height: 10),
-            itemBuilder: (context, index) {
-              final series = otherSeries[index];
-              return _buildHdMediaCard(context, series);
-            },
-          ),
         ],
       ],
-    );
+    ),
+      ),
+      if (otherSeries.isNotEmpty)
+        SliverList.separated(
+          itemCount: otherSeries.length,
+          separatorBuilder: (ctx, ix) => const SizedBox(height: 10),
+          itemBuilder: (context, index) {
+            final series = otherSeries[index];
+            return _buildHdMediaCard(context, series);
+          },
+        ),
+    ];
   }
 
   /// ðŸ¿ Movie Recommendation Widget:
   /// Displays Related Movies & Category filter recommendations from HDHub
-  Widget _buildHdMovieRecommendations(
+  List<Widget> _buildHdMovieRecommendationSlivers(
     BuildContext context,
     HdMoviesProvider hdProvider,
   ) {
@@ -19109,69 +19122,73 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (filteredMedia.isEmpty) filteredMedia = relatedMedia;
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 18),
-
-        // 1. Header Row
-        Row(
+    return [
+      SliverToBoxAdapter(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(
-              Icons.movie_filter_rounded,
-              color: Colors.amberAccent,
-              size: 18,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              "Related Movies",
-              style: TextStyle(
-                color: AppColors.textPrimary,
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const Spacer(),
-            _buildAutoPlayNextCompactToggle(),
-          ],
-        ),
-        const SizedBox(height: 10),
+            const SizedBox(height: 18),
 
-        // 2. Filter chips
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          child: Row(
-            children: [
-              _buildHdFilterChip("All", _hdRelatedCategoryFilter == 'All', () {
-                setState(() => _hdRelatedCategoryFilter = 'All');
-              }),
-              const SizedBox(width: 8),
-              if (category.isNotEmpty && category != 'General') ...[
-                _buildHdFilterChip(
-                  "Same Category",
-                  _hdRelatedCategoryFilter == 'Same Category',
-                  () {
-                    setState(() => _hdRelatedCategoryFilter = 'Same Category');
-                  },
+            // 1. Header Row
+            Row(
+              children: [
+                const Icon(
+                  Icons.movie_filter_rounded,
+                  color: Colors.amberAccent,
+                  size: 18,
                 ),
                 const SizedBox(width: 8),
+                Text(
+                  "Related Movies",
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const Spacer(),
+                _buildAutoPlayNextCompactToggle(),
               ],
-              _buildHdFilterChip(
-                "4K UHD",
-                _hdRelatedCategoryFilter == '4K UHD',
-                () {
-                  setState(() => _hdRelatedCategoryFilter = '4K UHD');
-                },
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
+            ),
+            const SizedBox(height: 10),
 
-        // 3. Movies List
-        if (filteredMedia.isEmpty)
-          Container(
+            // 2. Filter chips
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              child: Row(
+                children: [
+                  _buildHdFilterChip("All", _hdRelatedCategoryFilter == 'All', () {
+                    setState(() => _hdRelatedCategoryFilter = 'All');
+                  }),
+                  const SizedBox(width: 8),
+                  if (category.isNotEmpty && category != 'General') ...[
+                    _buildHdFilterChip(
+                      "Same Category",
+                      _hdRelatedCategoryFilter == 'Same Category',
+                      () {
+                        setState(() => _hdRelatedCategoryFilter = 'Same Category');
+                      },
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  _buildHdFilterChip(
+                    "4K UHD",
+                    _hdRelatedCategoryFilter == '4K UHD',
+                    () {
+                      setState(() => _hdRelatedCategoryFilter = '4K UHD');
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+        ),
+      ),
+      if (filteredMedia.isEmpty)
+        SliverToBoxAdapter(
+          child: Container(
             width: double.infinity,
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -19184,20 +19201,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
               textAlign: TextAlign.center,
             ),
-          )
-        else
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: filteredMedia.length,
-            separatorBuilder: (ctx, ix) => const SizedBox(height: 10),
-            itemBuilder: (context, index) {
-              final movie = filteredMedia[index];
-              return _buildHdMediaCard(context, movie);
-            },
           ),
-      ],
-    );
+        )
+      else
+        SliverList.separated(
+          itemCount: filteredMedia.length,
+          separatorBuilder: (ctx, ix) => const SizedBox(height: 10),
+          itemBuilder: (context, index) {
+            final movie = filteredMedia[index];
+            return _buildHdMediaCard(context, movie);
+          },
+        ),
+    ];
   }
 
   Widget _buildHdFilterChip(String label, bool isSelected, VoidCallback onTap) {
@@ -20219,57 +20234,40 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                           borderRadius: BorderRadius.circular(
                                             28,
                                           ),
-                                          child: ClipRRect(
-                                            borderRadius: BorderRadius.circular(
-                                              28,
-                                            ),
-                                            child: BackdropFilter(
-                                              filter: ImageFilter.blur(
-                                                sigmaX: 8,
-                                                sigmaY: 8,
+                                          child: Container(
+                                            width: 52,
+                                            height: 52,
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(
+                                                alpha: hasPrev ? 0.65 : 0.35,
                                               ),
-                                              child: Container(
-                                                width: 52,
-                                                height: 52,
-                                                decoration: BoxDecoration(
-                                                  color: Colors.black
-                                                      .withValues(
-                                                        alpha: hasPrev
-                                                            ? 0.45
-                                                            : 0.20,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: Colors.white.withValues(
+                                                  alpha: hasPrev ? 0.25 : 0.10,
+                                                ),
+                                                width: 1.0,
+                                              ),
+                                              boxShadow: hasPrev
+                                                  ? [
+                                                      BoxShadow(
+                                                        color: Colors.black
+                                                            .withValues(
+                                                              alpha: 0.4,
+                                                            ),
+                                                        blurRadius: 10,
                                                       ),
-                                                  shape: BoxShape.circle,
-                                                  border: Border.all(
-                                                    color: Colors.white
-                                                        .withValues(
-                                                          alpha: hasPrev
-                                                              ? 0.25
-                                                              : 0.10,
-                                                        ),
-                                                    width: 1.2,
-                                                  ),
-                                                  boxShadow: hasPrev
-                                                      ? [
-                                                          BoxShadow(
-                                                            color: Colors.black
-                                                                .withValues(
-                                                                  alpha: 0.4,
-                                                                ),
-                                                            blurRadius: 10,
-                                                          ),
-                                                        ]
-                                                      : null,
-                                                ),
-                                                child: Icon(
-                                                  Icons.skip_previous_rounded,
-                                                  color: hasPrev
-                                                      ? Colors.white
-                                                      : Colors.white.withValues(
-                                                          alpha: 0.30,
-                                                        ),
-                                                  size: 32,
-                                                ),
-                                              ),
+                                                    ]
+                                                  : null,
+                                            ),
+                                            child: Icon(
+                                              Icons.skip_previous_rounded,
+                                              color: hasPrev
+                                                  ? Colors.white
+                                                  : Colors.white.withValues(
+                                                      alpha: 0.30,
+                                                    ),
+                                              size: 32,
                                             ),
                                           ),
                                         ),
@@ -20358,57 +20356,40 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                           borderRadius: BorderRadius.circular(
                                             28,
                                           ),
-                                          child: ClipRRect(
-                                            borderRadius: BorderRadius.circular(
-                                              28,
-                                            ),
-                                            child: BackdropFilter(
-                                              filter: ImageFilter.blur(
-                                                sigmaX: 8,
-                                                sigmaY: 8,
+                                          child: Container(
+                                            width: 52,
+                                            height: 52,
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(
+                                                alpha: hasNxt ? 0.65 : 0.35,
                                               ),
-                                              child: Container(
-                                                width: 52,
-                                                height: 52,
-                                                decoration: BoxDecoration(
-                                                  color: Colors.black
-                                                      .withValues(
-                                                        alpha: hasNxt
-                                                            ? 0.45
-                                                            : 0.20,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: Colors.white.withValues(
+                                                  alpha: hasNxt ? 0.25 : 0.10,
+                                                ),
+                                                width: 1.0,
+                                              ),
+                                              boxShadow: hasNxt
+                                                  ? [
+                                                      BoxShadow(
+                                                        color: Colors.black
+                                                            .withValues(
+                                                              alpha: 0.4,
+                                                            ),
+                                                        blurRadius: 10,
                                                       ),
-                                                  shape: BoxShape.circle,
-                                                  border: Border.all(
-                                                    color: Colors.white
-                                                        .withValues(
-                                                          alpha: hasNxt
-                                                              ? 0.25
-                                                              : 0.10,
-                                                        ),
-                                                    width: 1.2,
-                                                  ),
-                                                  boxShadow: hasNxt
-                                                      ? [
-                                                          BoxShadow(
-                                                            color: Colors.black
-                                                                .withValues(
-                                                                  alpha: 0.4,
-                                                                ),
-                                                            blurRadius: 10,
-                                                          ),
-                                                        ]
-                                                      : null,
-                                                ),
-                                                child: Icon(
-                                                  Icons.skip_next_rounded,
-                                                  color: hasNxt
-                                                      ? Colors.white
-                                                      : Colors.white.withValues(
-                                                          alpha: 0.30,
-                                                        ),
-                                                  size: 32,
-                                                ),
-                                              ),
+                                                    ]
+                                                  : null,
+                                            ),
+                                            child: Icon(
+                                              Icons.skip_next_rounded,
+                                              color: hasNxt
+                                                  ? Colors.white
+                                                  : Colors.white.withValues(
+                                                      alpha: 0.30,
+                                                    ),
+                                              size: 32,
                                             ),
                                           ),
                                         ),

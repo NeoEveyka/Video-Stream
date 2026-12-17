@@ -20,11 +20,36 @@ class AlbumProvider extends ChangeNotifier {
 
   // Smart In-Memory Cache for Instant Album Opening (albumId -> List<LinkModel>)
   final Map<String, List<LinkModel>> _albumLinksCache = {};
+  final Map<String, AlbumCountResult> _albumCountsCache = {};
+  int _lastLinksLength = -1;
+  int _lastLinksHeadHash = 0;
+
+  void invalidateAlbumCountsCache() {
+    _albumCountsCache.clear();
+  }
+
+  /// Cached recursive count calculation for AlbumCard.build()
+  AlbumCountResult getAlbumCounts(AlbumModel album, List<LinkModel> allLinks) {
+    final int len = allLinks.length;
+    final int headHash = len > 0
+        ? Object.hash(allLinks.first.id, allLinks.last.id, len)
+        : 0;
+    if (_lastLinksLength != len || _lastLinksHeadHash != headHash) {
+      _albumCountsCache.clear();
+      _lastLinksLength = len;
+      _lastLinksHeadHash = headHash;
+    }
+    return _albumCountsCache.putIfAbsent(
+      album.id,
+      () => AlbumModel.calculateCounts(album, getSubAlbums, allLinks),
+    );
+  }
 
   List<LinkModel>? getCachedLinks(String albumId) => _albumLinksCache[albumId];
 
   void cacheAlbumLinks(String albumId, List<LinkModel> links) {
     _albumLinksCache[albumId] = links;
+    _albumCountsCache.remove(albumId);
   }
 
   /// Live update link inside in-memory album cache
@@ -40,10 +65,11 @@ class AlbumProvider extends ChangeNotifier {
         }
       }
     }
-    if (updated) notifyListeners();
+    if (updated) {
+      _albumCountsCache.clear();
+      notifyListeners();
+    }
   }
-
-  /// Live remove link inside in-memory album cache & notify instantly (0ms)
   void removeCachedLinkFromAlbums(String linkId) {
     bool updated = false;
     for (final albumId in _albumLinksCache.keys) {
@@ -72,7 +98,10 @@ class AlbumProvider extends ChangeNotifier {
         updated = true;
       }
     }
-    if (updated) notifyListeners();
+    if (updated) {
+      _albumCountsCache.clear();
+      notifyListeners();
+    }
   }
 
   /// Background pre-fetch links for an album so opening is 100% instant (0ms)
@@ -171,6 +200,7 @@ class AlbumProvider extends ChangeNotifier {
 
   /// Trigger UI update across public album listeners
   void notifyFeedUpdate() {
+    _albumCountsCache.clear();
     notifyListeners();
   }
 
@@ -216,6 +246,7 @@ class AlbumProvider extends ChangeNotifier {
 
     _userAlbumsSub = _dbService.getUserAlbumsStream(currentUserId).listen((albums) {
       _userAlbums = _deduplicateById(albums);
+      _albumCountsCache.clear();
       notifyListeners();
     }, onError: (err) {
       debugPrint("AlbumProvider user albums stream note: $err");
@@ -223,6 +254,7 @@ class AlbumProvider extends ChangeNotifier {
 
     _publicAlbumsSub = _dbService.getPublicAlbumsStream().listen((albums) {
       _publicAlbums = _deduplicateById(albums);
+      _albumCountsCache.clear();
       notifyListeners();
     }, onError: (err) {
       debugPrint("AlbumProvider public albums stream note: $err");
@@ -230,6 +262,7 @@ class AlbumProvider extends ChangeNotifier {
 
     _purchasedAlbumsSub = _dbService.getPurchasedAlbumsStream(currentUserId).listen((albums) {
       _purchasedAlbums = _deduplicateById(albums);
+      _albumCountsCache.clear();
       notifyListeners();
     }, onError: (err) {
       debugPrint("AlbumProvider purchased albums stream note: $err");
@@ -369,6 +402,7 @@ class AlbumProvider extends ChangeNotifier {
     } else if (updatedAlbum.isPurchasedBy(_currentUserId)) {
       _purchasedAlbums.insert(0, updatedAlbum);
     }
+    _albumCountsCache.clear();
   }
 
   // Update Album
@@ -395,6 +429,7 @@ class AlbumProvider extends ChangeNotifier {
     _publicAlbums.removeWhere((a) => a.id == albumId);
     _purchasedAlbums.removeWhere((a) => a.id == albumId);
     _albumLinksCache.remove(albumId);
+    _albumCountsCache.clear();
     notifyListeners();
   }
 

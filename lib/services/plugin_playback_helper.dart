@@ -14,6 +14,7 @@ import '../services/plugin_service.dart';
 import '../services/framextv_service.dart';
 import '../services/pimpbunny_service.dart';
 import '../services/tikporn_service.dart';
+import '../utils/constants.dart';
 import '../views/plugins/tikporn/widgets/tikporn_reels_player_screen.dart';
 import '../views/player/video_player_screen.dart';
 import '../views/plugins/hotpic/hotpic_album_detail_screen.dart';
@@ -57,29 +58,61 @@ class PluginPlaybackHelper {
     if (cleanId.startsWith('vm_') || cleanId.contains('vegamovie')) {
       return PluginService.vegamoviesOfficialPlugin;
     }
-    if (cleanId.startsWith('gaiaflix_') || cleanId.contains('gaiaflix')) {
+    if (cleanId.startsWith('gaiaflix_') ||
+        cleanId.startsWith('gaia_') ||
+        cleanId.contains('gaiaflix')) {
       return PluginService.gaiaflixOfficialPlugin;
     }
     if (cleanId.startsWith('desi49_') || cleanId.contains('desi49')) {
       return PluginService.desi49OfficialPlugin;
     }
-    if (cleanId.startsWith('hotpic_') || cleanId.contains('hotpic')) {
+    if (cleanId.startsWith('mydesi_') || cleanId.contains('mydesi')) {
+      return PluginService.mydesiOfficialPlugin;
+    }
+    if (cleanId.startsWith('hotpic_') ||
+        cleanId.startsWith('hp_') ||
+        cleanId.contains('hotpic')) {
       return PluginService.hotpicOfficialPlugin;
     }
-    if (cleanId.startsWith('kamababa_') || cleanId.contains('kamababa')) {
+    if (cleanId.startsWith('kamababa_') ||
+        cleanId.startsWith('kb_') ||
+        cleanId.contains('kamababa')) {
       return PluginService.kamababaOfficialPlugin;
     }
-    if (cleanId.startsWith('pimpbunny_') || cleanId.contains('pimpbunny')) {
+    if (cleanId.startsWith('pimpbunny_') ||
+        cleanId.startsWith('pb_') ||
+        cleanId.contains('pimpbunny')) {
       return PluginService.pimpbunnyOfficialPlugin;
     }
-    if (cleanId.startsWith('tikporn_') || cleanId.contains('tikporn')) {
+    if (cleanId.startsWith('tikporn_') ||
+        cleanId.startsWith('tp_') ||
+        cleanId.contains('tikporn')) {
       return PluginService.tikpornOfficialPlugin;
     }
-    if (cleanId.startsWith('pornhub_') || cleanId.contains('pornhub')) {
+    if (cleanId.startsWith('pornhub_') ||
+        cleanId.startsWith('ph_') ||
+        cleanId.contains('pornhub')) {
       return PluginService.pornhubOfficialPlugin;
     }
-    if (cleanId.startsWith('xhamster_') || cleanId.contains('xhamster')) {
+    if (cleanId.startsWith('xhamster_') ||
+        cleanId.startsWith('xh_') ||
+        cleanId.contains('xhamster')) {
       return PluginService.xhamsterOfficialPlugin;
+    }
+    if (cleanId.startsWith('ia_') ||
+        cleanId.startsWith('archive_') ||
+        cleanId.contains('archiveorg')) {
+      return PluginService.archiveorgOfficialPlugin;
+    }
+    if (cleanId.startsWith('dm_') ||
+        cleanId.startsWith('dailymotion_') ||
+        cleanId.contains('dailymotion')) {
+      return PluginService.dailymotionOfficialPlugin;
+    }
+    if (cleanId.startsWith('pw_') ||
+        cleanId.contains('pwstudy') ||
+        cleanId.contains('pw_study')) {
+      return PluginService.pwStudyOfficialPlugin;
     }
     if (cleanId.startsWith('livetv_') ||
         cleanId.startsWith('channel_') ||
@@ -130,6 +163,10 @@ class PluginPlaybackHelper {
       return PluginService.desi49OfficialPlugin;
     }
 
+    if (cleanUrl.contains('mydesi') || cleanUrl.contains('p4455.com')) {
+      return PluginService.mydesiOfficialPlugin;
+    }
+
     if (cleanUrl.contains('hotpic')) {
       return PluginService.hotpicOfficialPlugin;
     }
@@ -154,6 +191,20 @@ class PluginPlaybackHelper {
       return PluginService.xhamsterOfficialPlugin;
     }
 
+    if (cleanUrl.contains('archive.org')) {
+      return PluginService.archiveorgOfficialPlugin;
+    }
+
+    if (cleanUrl.contains('dailymotion.com') || cleanUrl.contains('dai.ly')) {
+      return PluginService.dailymotionOfficialPlugin;
+    }
+
+    if (cleanUrl.contains('pwthor.live') ||
+        cleanUrl.contains('physicswallah.live') ||
+        cleanUrl.contains('pw.live')) {
+      return PluginService.pwStudyOfficialPlugin;
+    }
+
     // 1d. Check Category & Title context
     if (cleanCat.contains('hdhub') || cleanTitle.contains('hdhub')) {
       return PluginService.hdhub4uOfficialPlugin;
@@ -164,11 +215,22 @@ class PluginPlaybackHelper {
     if (cleanCat.contains('wowmovie') || cleanTitle.contains('wowmovie')) {
       return PluginService.wowmovieOfficialPlugin;
     }
+    if (cleanCat.contains('mydesi') || cleanTitle.contains('mydesi')) {
+      return PluginService.mydesiOfficialPlugin;
+    }
+    if (cleanCat.contains('dailymotion') || cleanTitle.contains('dailymotion')) {
+      return PluginService.dailymotionOfficialPlugin;
+    }
+    if (cleanCat.contains('archive.org') ||
+        cleanCat == 'public domain / archive') {
+      return PluginService.archiveorgOfficialPlugin;
+    }
 
     // 1e. General scan across all loaded plugins
     for (final p in PluginService.instance.getAvailablePlugins()) {
       for (final domain in p.supportedDomains) {
-        if (cleanUrl.contains(domain.toLowerCase())) {
+        final cleanDomain = domain.toLowerCase().trim();
+        if (cleanDomain.isNotEmpty && cleanUrl.contains(cleanDomain)) {
           return p;
         }
       }
@@ -191,13 +253,14 @@ class PluginPlaybackHelper {
     // Prompt user to install / enable plugin
     final installed = await showModalBottomSheet<bool>(
       context: context,
-      backgroundColor: const Color(0xFF0F172A),
+      backgroundColor: AppColors.surface,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (sheetCtx) {
         bool isInstalling = false;
+        String? installError;
 
         return StatefulBuilder(
           builder: (context, setModalState) {
@@ -212,7 +275,7 @@ class PluginPlaybackHelper {
                       width: 40,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: Colors.white24,
+                        color: AppColors.glassBorder,
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -252,8 +315,8 @@ class PluginPlaybackHelper {
                             children: [
                               Text(
                                 plugin.name,
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: TextStyle(
+                                  color: AppColors.textPrimary,
                                   fontSize: 17,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -261,8 +324,8 @@ class PluginPlaybackHelper {
                               const SizedBox(height: 3),
                               Text(
                                 "Plugin Required for Playback • v${plugin.version}",
-                                style: const TextStyle(
-                                  color: Color(0xFF38BDF8),
+                                style: TextStyle(
+                                  color: AppColors.primaryLight,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -278,19 +341,44 @@ class PluginPlaybackHelper {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF1E293B),
+                        color: AppColors.cardBg,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.white10),
+                        border: Border.all(color: AppColors.glassBorder),
                       ),
                       child: Text(
                         "Yeh movie/video ${plugin.name} plugin se share ki gayi hai.\n\nIs video ko direct high-speed mein play karne ke liye ${plugin.name} plugin install hona zaroori hai. Install karne ke baad video turant play ho jayegi.",
-                        style: const TextStyle(
-                          color: Colors.white70,
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
                           fontSize: 13,
                           height: 1.45,
                         ),
                       ),
                     ),
+                    if (installError != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.error.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: AppColors.error.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Text(
+                          installError!,
+                          style: const TextStyle(
+                            color: AppColors.error,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 20),
 
                     // Action Buttons
@@ -302,8 +390,8 @@ class PluginPlaybackHelper {
                                 ? null
                                 : () => Navigator.pop(sheetCtx, false),
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.white70,
-                              side: const BorderSide(color: Colors.white24),
+                              foregroundColor: AppColors.textSecondary,
+                              side: BorderSide(color: AppColors.glassBorder),
                               padding: const EdgeInsets.symmetric(vertical: 13),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
@@ -319,17 +407,63 @@ class PluginPlaybackHelper {
                             onPressed: isInstalling
                                 ? null
                                 : () async {
-                                    setModalState(() => isInstalling = true);
+                                    setModalState(() {
+                                      isInstalling = true;
+                                      installError = null;
+                                    });
                                     HapticFeedback.mediumImpact();
                                     try {
                                       final pluginProv = sheetCtx
                                           .read<PluginProvider>();
-                                      await pluginProv.installPlugin(plugin);
+                                      final ok = await pluginProv.installPlugin(
+                                        plugin,
+                                      );
+                                      if (!ok) {
+                                        if (sheetCtx.mounted) {
+                                          setModalState(() {
+                                            isInstalling = false;
+                                            installError =
+                                                'Failed to install ${plugin.name}. Please try again.';
+                                          });
+                                          ScaffoldMessenger.maybeOf(
+                                            sheetCtx,
+                                          )?.showSnackBar(
+                                            SnackBar(
+                                              content: Text(installError!),
+                                              backgroundColor: AppColors.error,
+                                              behavior:
+                                                  SnackBarBehavior.floating,
+                                            ),
+                                          );
+                                        }
+                                        return;
+                                      }
                                       if (sheetCtx.mounted) {
                                         Navigator.pop(sheetCtx, true);
                                       }
                                     } catch (e) {
-                                      setModalState(() => isInstalling = false);
+                                      debugPrint(
+                                        'Plugin installation error (${plugin.id}): $e',
+                                      );
+                                      if (sheetCtx.mounted) {
+                                        setModalState(() {
+                                          isInstalling = false;
+                                          installError =
+                                              'Failed to install ${plugin.name}. Please try again.';
+                                        });
+                                        ScaffoldMessenger.maybeOf(
+                                          sheetCtx,
+                                        )?.showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Install error: ${e.toString()}',
+                                            ),
+                                            backgroundColor: AppColors.error,
+                                            behavior:
+                                                SnackBarBehavior.floating,
+                                          ),
+                                        );
+                                      }
                                     }
                                   },
                             style: ElevatedButton.styleFrom(
@@ -387,10 +521,16 @@ class PluginPlaybackHelper {
   }) async {
     HapticFeedback.lightImpact();
 
+    final cleanOriginalUrl =
+        (extra?['originalUrl']?.toString() ?? link.originalUrl).trim();
+    final lowerOriginalUrl = cleanOriginalUrl.toLowerCase();
+    final effectiveLinkId = (extra?['linkId']?.toString() ?? link.id).trim();
+    final lowerLinkId = effectiveLinkId.toLowerCase();
+
     // 1. Identify which plugin this video belongs to
     final plugin = detectPlugin(
-      url: link.originalUrl,
-      linkId: link.id,
+      url: cleanOriginalUrl.isNotEmpty ? cleanOriginalUrl : link.originalUrl,
+      linkId: effectiveLinkId.isNotEmpty ? effectiveLinkId : link.id,
       category: link.category,
       title: link.title,
       extra: extra,
@@ -403,9 +543,6 @@ class PluginPlaybackHelper {
     }
 
     // 3. Play EXACTLY as inside the plugin!
-    final cleanOriginalUrl =
-        (extra?['originalUrl']?.toString() ?? link.originalUrl).trim();
-    final effectiveLinkId = (extra?['linkId']?.toString() ?? link.id).trim();
 
     // ─── Playback Path 0: HotPic Album Detail Screen ───────────────────────
     final isHotpicAlbum =
@@ -413,16 +550,16 @@ class PluginPlaybackHelper {
         (extra?['shareType']?.toString() == 'album') ||
         link.category.toLowerCase() == 'hotpic album' ||
         link.category.toLowerCase() == 'album' ||
-        cleanOriginalUrl.toLowerCase().contains('/album/') ||
-        (cleanOriginalUrl.toLowerCase().contains('hotpic') &&
-            cleanOriginalUrl.toLowerCase().contains('album')) ||
-        effectiveLinkId.startsWith('hotpic_album_');
+        lowerOriginalUrl.contains('/album/') ||
+        (lowerOriginalUrl.contains('hotpic') &&
+            lowerOriginalUrl.contains('album')) ||
+        lowerLinkId.startsWith('hotpic_album_');
 
     if (isHotpicAlbum &&
-        (cleanOriginalUrl.contains('hotpic') ||
-            effectiveLinkId.contains('hotpic') ||
+        (lowerOriginalUrl.contains('hotpic') ||
+            lowerLinkId.contains('hotpic') ||
             (plugin?.isHotPic ?? false) ||
-            cleanOriginalUrl.contains('/album/'))) {
+            lowerOriginalUrl.contains('/album/'))) {
       if (!context.mounted) return;
       Navigator.push(
         context,
@@ -442,19 +579,23 @@ class PluginPlaybackHelper {
     // ─── Playback Path A: HDHub4u ──────────────────────────────────────────
     final isHd =
         (plugin?.isHdhub ?? false) ||
-        effectiveLinkId.startsWith('hd_') ||
-        cleanOriginalUrl.contains('hubdrive') ||
-        cleanOriginalUrl.contains('hubcloud') ||
-        cleanOriginalUrl.contains('hdhub4u') ||
-        cleanOriginalUrl.contains('4khdhub') ||
-        cleanOriginalUrl.contains('hubstream');
+        lowerLinkId.startsWith('hd_') ||
+        lowerOriginalUrl.contains('hubdrive') ||
+        lowerOriginalUrl.contains('hubcloud') ||
+        lowerOriginalUrl.contains('hdhub4u') ||
+        lowerOriginalUrl.contains('4khdhub') ||
+        lowerOriginalUrl.contains('hubstream');
 
     if (isHd) {
       final hdProvider = context.read<HdMoviesProvider>();
 
       // Try finding the exact movie in HDHub catalog
       if (hdProvider.catalog.isEmpty) {
-        await hdProvider.loadCatalog();
+        try {
+          await hdProvider.loadCatalog();
+        } catch (e) {
+          debugPrint('PluginPlaybackHelper: HDHub catalog preload failed: $e');
+        }
       }
 
       HdMediaItem? matchedItem;
@@ -463,7 +604,9 @@ class PluginPlaybackHelper {
           matchedItem = HdMediaItem.fromJson(
             Map<String, dynamic>.from(extra['hdMediaItem']),
           );
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('PluginPlaybackHelper: failed to parse hdMediaItem: $e');
+        }
       }
 
       matchedItem ??= hdProvider.catalog
@@ -478,15 +621,15 @@ class PluginPlaybackHelper {
       // If still not matched, synthesize clean item so full player features work
       matchedItem ??= HdMediaItem(
         id: effectiveLinkId
-            .replaceFirst(RegExp(r'^hd_'), '')
+            .replaceFirst(RegExp(r'^hd_', caseSensitive: false), '')
             .replaceFirst(RegExp(r'_\d+$'), ''),
         title: link.title,
         category: link.category.isNotEmpty ? link.category : 'Bollywood',
         posterUrl: link.thumbnailUrl,
         postUrl: cleanOriginalUrl,
         qualities:
-            (cleanOriginalUrl.contains('hubdrive') ||
-                cleanOriginalUrl.contains('hubcloud'))
+            (lowerOriginalUrl.contains('hubdrive') ||
+                lowerOriginalUrl.contains('hubcloud'))
             ? [
                 HdQualityOption(
                   quality: 'HD Stream',
@@ -501,23 +644,59 @@ class PluginPlaybackHelper {
 
       // CRITICAL: If qualities are empty (because it was shared via postUrl from Home or Plugin page),
       // resolve the post details now so matchedItem has real HubDrive/HubCloud links!
-      if (matchedItem.qualities.isEmpty && !matchedItem.isSeries) {
+      HdMediaItem resolvedItem = matchedItem;
+      bool hdPreResolveFailed = false;
+      if (resolvedItem.qualities.isEmpty && !resolvedItem.isSeries) {
         try {
-          final detailed = await hdProvider.getOrFetchMediaDetails(matchedItem);
-          matchedItem = detailed;
-        } catch (_) {}
+          final detailed = await hdProvider.getOrFetchMediaDetails(resolvedItem);
+          resolvedItem = detailed;
+        } catch (e) {
+          hdPreResolveFailed = true;
+          debugPrint(
+            'PluginPlaybackHelper: HDHub pre-resolution failed for ${resolvedItem.postUrl}: $e',
+          );
+        }
       }
 
-      final finalItem = matchedItem!;
+      matchedItem = resolvedItem;
+      final finalItem = resolvedItem;
       final primaryStream =
           (finalItem.qualities.isNotEmpty &&
-              !cleanOriginalUrl.contains('hubdrive') &&
-              !cleanOriginalUrl.contains('hubcloud'))
+              !lowerOriginalUrl.contains('hubdrive') &&
+              !lowerOriginalUrl.contains('hubcloud'))
           ? finalItem.qualities.first.url
           : cleanOriginalUrl;
 
+      if (primaryStream.isEmpty &&
+          finalItem.qualities.isEmpty &&
+          !finalItem.isSeries) {
+        if (context.mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Unable to resolve HDHub4u stream link. Please try again.',
+              ),
+              backgroundColor: AppColors.error,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+      }
+
+      if (hdPreResolveFailed && context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not pre-load HD qualities; attempting fallback stream.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+
       final cleanLink = link.copyWith(
-        id: effectiveLinkId.startsWith('hd_')
+        id: lowerLinkId.startsWith('hd_')
             ? effectiveLinkId
             : 'hd_${finalItem.id}',
         userId: 'system_hd_movies',
@@ -540,18 +719,19 @@ class PluginPlaybackHelper {
     // ─── Playback Path B: FrameXTV ─────────────────────────────────────────
     final isFrameX =
         (plugin?.isFrameXTV ?? false) ||
-        effectiveLinkId.startsWith('framextv_') ||
-        cleanOriginalUrl.contains('framextv');
+        lowerLinkId.startsWith('framextv_') ||
+        lowerOriginalUrl.contains('framextv');
 
     if (isFrameX) {
       final tmdbMatch = RegExp(
         r'(?:framextv_|/(?:movie|tv)/|[?&]id=)(\d+)',
+        caseSensitive: false,
       ).firstMatch('$effectiveLinkId $cleanOriginalUrl');
       final tmdbId = tmdbMatch != null
           ? int.tryParse(tmdbMatch.group(1)!)
           : null;
       final isTv =
-          cleanOriginalUrl.contains('/tv/') ||
+          lowerOriginalUrl.contains('/tv/') ||
           link.category.toLowerCase().contains('series');
 
       FrameXTVItem? fxItem;
@@ -560,20 +740,52 @@ class PluginPlaybackHelper {
           fxItem = FrameXTVItem.fromJson(
             Map<String, dynamic>.from(extra['frameXTVItem']),
           );
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('PluginPlaybackHelper: failed to parse frameXTVItem: $e');
+        }
       }
 
+      bool fxPreResolveFailed = false;
       if (fxItem == null && tmdbId != null) {
         try {
           fxItem = await FrameXTVService.instance.fetchItemDetails(
             id: tmdbId,
             mediaType: isTv ? 'tv' : 'movie',
           );
-        } catch (_) {}
+        } catch (e) {
+          fxPreResolveFailed = true;
+          debugPrint(
+            'PluginPlaybackHelper: FrameXTV pre-resolution failed for tmdbId=$tmdbId: $e',
+          );
+        }
+      }
+
+      if (fxItem == null && cleanOriginalUrl.isEmpty) {
+        if (context.mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(
+              content: Text('Unable to load FrameXTV stream details.'),
+              backgroundColor: AppColors.error,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+      }
+
+      if (fxPreResolveFailed && context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not load FrameXTV metadata; opening fallback player.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
 
       final cleanLink = link.copyWith(
-        id: effectiveLinkId.startsWith('framextv_')
+        id: lowerLinkId.startsWith('framextv_')
             ? effectiveLinkId
             : 'framextv_${tmdbId ?? 0}',
         originalUrl: cleanOriginalUrl,
@@ -594,23 +806,26 @@ class PluginPlaybackHelper {
     // ─── Playback Path C: WowMovie ─────────────────────────────────────────
     final isWow =
         (plugin?.isWowMovie ?? false) ||
-        effectiveLinkId.startsWith('wowmovie_') ||
-        cleanOriginalUrl.contains('wowmovie') ||
-        cleanOriginalUrl.contains('ultrashow.club') ||
-        cleanOriginalUrl.contains('nxsha.space') ||
-        cleanOriginalUrl.contains('modiplay.xyz') ||
-        cleanOriginalUrl.contains('vidout.pages.dev') ||
-        cleanOriginalUrl.contains('fmov.my') ||
-        cleanOriginalUrl.contains('bingr.one');
+        lowerLinkId.startsWith('wowmovie_') ||
+        lowerOriginalUrl.contains('wowmovie') ||
+        lowerOriginalUrl.contains('ultrashow.club') ||
+        lowerOriginalUrl.contains('nxsha.space') ||
+        lowerOriginalUrl.contains('modiplay.xyz') ||
+        lowerOriginalUrl.contains('vidout.pages.dev') ||
+        lowerOriginalUrl.contains('fmov.my') ||
+        lowerOriginalUrl.contains('bingr.one') ||
+        lowerOriginalUrl.contains('vidbolt.xyz') ||
+        lowerOriginalUrl.contains('vidrift.net');
 
     if (isWow) {
       final cleanLink = link.copyWith(
-        id: effectiveLinkId.startsWith('wowmovie_')
+        id: lowerLinkId.startsWith('wowmovie_')
             ? effectiveLinkId
             : 'wowmovie_${DateTime.now().millisecondsSinceEpoch}',
         originalUrl: cleanOriginalUrl,
       );
 
+      if (!context.mounted) return;
       Navigator.push(
         context,
         VideoPlayerScreen.route(link: cleanLink, isTempPlayback: true),
@@ -621,18 +836,20 @@ class PluginPlaybackHelper {
     // ─── Playback Path D: VegaMovies ───────────────────────────────────────
     final isVega =
         (plugin?.isVegaMovies ?? false) ||
-        effectiveLinkId.startsWith('vm_') ||
-        cleanOriginalUrl.contains('vegamovies') ||
-        cleanOriginalUrl.contains('nexdrive');
+        lowerLinkId.startsWith('vm_') ||
+        lowerOriginalUrl.contains('vegamovies') ||
+        lowerOriginalUrl.contains('nexdrive') ||
+        lowerOriginalUrl.contains('fast-dl');
 
     if (isVega) {
       final cleanLink = link.copyWith(
-        id: effectiveLinkId.startsWith('vm_')
+        id: lowerLinkId.startsWith('vm_')
             ? effectiveLinkId
             : 'vm_${DateTime.now().millisecondsSinceEpoch}',
         originalUrl: cleanOriginalUrl,
       );
 
+      if (!context.mounted) return;
       Navigator.push(
         context,
         VideoPlayerScreen.route(link: cleanLink, isTempPlayback: true),
@@ -640,49 +857,78 @@ class PluginPlaybackHelper {
       return;
     }
 
-    // ─── Playback Path E: Dedicated Plugin Handlers (PimpBunny, Desi49, KamaBaba, etc.) ───
+    // ─── Playback Path E: Dedicated Plugin Handlers (PimpBunny, Desi49, KamaBaba, Mydesi, etc.) ───
     String finalId = effectiveLinkId;
-    final det =
-        plugin ??
-        detectPlugin(
-          url: cleanOriginalUrl,
-          linkId: effectiveLinkId,
-          category: link.category,
-          title: link.title,
-        );
-    if (det != null) {
-      if (det.isDesi49 && !finalId.startsWith('desi49_')) {
+    if (plugin != null) {
+      if (plugin.isDesi49 && !lowerLinkId.startsWith('desi49_')) {
         finalId = 'desi49_$finalId';
-      } else if (det.isKamaBaba && !finalId.startsWith('kb_')) {
+      } else if (plugin.isKamaBaba &&
+          !lowerLinkId.startsWith('kb_') &&
+          !lowerLinkId.startsWith('kamababa_')) {
         finalId = 'kb_$finalId';
-      } else if (det.isPimpbunny && !finalId.startsWith('pimpbunny_')) {
+      } else if (plugin.isMydesi && !lowerLinkId.startsWith('mydesi_')) {
+        finalId = 'mydesi_$finalId';
+      } else if (plugin.isPimpbunny &&
+          !lowerLinkId.startsWith('pimpbunny_') &&
+          !lowerLinkId.startsWith('pb_')) {
         finalId = 'pimpbunny_$finalId';
-      } else if (det.isPornhub && !finalId.startsWith('pornhub_')) {
+      } else if (plugin.isTikPorn &&
+          !lowerLinkId.startsWith('tikporn_') &&
+          !lowerLinkId.startsWith('tp_')) {
+        finalId = 'tikporn_$finalId';
+      } else if (plugin.isPornhub &&
+          !lowerLinkId.startsWith('pornhub_') &&
+          !lowerLinkId.startsWith('ph_')) {
         finalId = 'pornhub_$finalId';
-      } else if (det.isXHamster && !finalId.startsWith('xhamster_')) {
+      } else if (plugin.isXHamster &&
+          !lowerLinkId.startsWith('xhamster_') &&
+          !lowerLinkId.startsWith('xh_')) {
         finalId = 'xhamster_$finalId';
-      } else if (det.isGaiaFlix && !finalId.startsWith('gaia_')) {
+      } else if (plugin.isGaiaFlix &&
+          !lowerLinkId.startsWith('gaia_') &&
+          !lowerLinkId.startsWith('gaiaflix_')) {
         finalId = 'gaia_$finalId';
-      } else if (det.isVegaMovies && !finalId.startsWith('vm_')) {
+      } else if (plugin.isVegaMovies && !lowerLinkId.startsWith('vm_')) {
         finalId = 'vm_$finalId';
+      } else if (plugin.isArchiveOrg &&
+          !lowerLinkId.startsWith('ia_') &&
+          !lowerLinkId.startsWith('archive_')) {
+        finalId = 'ia_$finalId';
+      } else if (plugin.isDailyMotion &&
+          !lowerLinkId.startsWith('dm_') &&
+          !lowerLinkId.startsWith('dailymotion_')) {
+        finalId = 'dm_$finalId';
+      } else if (plugin.isHotPic &&
+          !lowerLinkId.startsWith('hotpic_') &&
+          !lowerLinkId.startsWith('hp_')) {
+        finalId = 'hotpic_$finalId';
+      } else if (plugin.isPWStudy && !lowerLinkId.startsWith('pw_')) {
+        finalId = 'pw_$finalId';
+      } else if (plugin.isIptv &&
+          !lowerLinkId.startsWith('livetv_') &&
+          !lowerLinkId.startsWith('channel_')) {
+        finalId = 'livetv_$finalId';
       }
     }
+    final lowerFinalId = finalId.toLowerCase();
 
     // Dedicated PimpBunny Pre-Resolution Handler:
     final isPimpbunny =
-        (det?.isPimpbunny ?? false) ||
-        finalId.startsWith('pimpbunny_') ||
-        cleanOriginalUrl.contains('pimpbunny');
+        (plugin?.isPimpbunny ?? false) ||
+        lowerFinalId.startsWith('pimpbunny_') ||
+        lowerFinalId.startsWith('pb_') ||
+        lowerOriginalUrl.contains('pimpbunny');
 
     if (isPimpbunny) {
-      final pbId = finalId.startsWith('pimpbunny_')
+      final pbId = lowerFinalId.startsWith('pimpbunny_')
           ? finalId
-          : 'pimpbunny_$finalId';
+          : 'pimpbunny_${finalId.replaceFirst(RegExp(r'^pb_', caseSensitive: false), '')}';
       LinkModel pbCleanLink = link.copyWith(
         id: pbId,
         originalUrl: cleanOriginalUrl,
       );
 
+      bool pbPreResolveFailed = false;
       final cached = PimpbunnyService.instance.getCachedDetail(
         cleanOriginalUrl,
       );
@@ -692,7 +938,7 @@ class PluginPlaybackHelper {
           pbCleanLink.extractedMp4Url!.isEmpty) {
         try {
           final pbVideo = PimpbunnyVideoItem(
-            id: pbId.replaceFirst(RegExp(r'^pimpbunny_'), ''),
+            id: pbId.replaceFirst(RegExp(r'^pimpbunny_', caseSensitive: false), ''),
             title: link.title,
             url: cleanOriginalUrl,
             posterUrl: link.thumbnailUrl,
@@ -705,7 +951,38 @@ class PluginPlaybackHelper {
               extractedMp4Url: detail.streamUrl,
             );
           }
-        } catch (_) {}
+        } catch (e) {
+          pbPreResolveFailed = true;
+          debugPrint(
+            'PluginPlaybackHelper: PimpBunny pre-resolution failed for $cleanOriginalUrl: $e',
+          );
+        }
+      }
+
+      if ((pbCleanLink.extractedMp4Url == null ||
+              pbCleanLink.extractedMp4Url!.isEmpty) &&
+          cleanOriginalUrl.isEmpty) {
+        if (context.mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(
+              content: Text('Unable to resolve PimpBunny stream URL.'),
+              backgroundColor: AppColors.error,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+      }
+
+      if (pbPreResolveFailed && context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Fast stream pre-resolution failed; loading fallback stream...',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
 
       if (!context.mounted) return;
@@ -717,9 +994,12 @@ class PluginPlaybackHelper {
     }
 
     // Dedicated TikPorn Pre-Resolution Handler:
-    final isTikPorn = (det?.isTikPorn ?? false) ||
-        finalId.startsWith('tikporn_') ||
-        cleanOriginalUrl.contains('tik.porn');
+    final isTikPorn =
+        (plugin?.isTikPorn ?? false) ||
+        lowerFinalId.startsWith('tikporn_') ||
+        lowerFinalId.startsWith('tp_') ||
+        lowerOriginalUrl.contains('tik.porn') ||
+        lowerOriginalUrl.contains('tikporn');
 
     if (isTikPorn) {
       var tpCleanLink = link.copyWith(
@@ -728,10 +1008,14 @@ class PluginPlaybackHelper {
         isPortrait: true,
       );
 
+      bool tpPreResolveFailed = false;
+      final cleanVidId = finalId.replaceFirst(
+        RegExp(r'^(?:tikporn_|tp_)', caseSensitive: false),
+        '',
+      );
       if (tpCleanLink.extractedMp4Url == null ||
           tpCleanLink.extractedMp4Url!.isEmpty) {
         try {
-          final cleanVidId = finalId.replaceFirst('tikporn_', '');
           final tpVideo = TikPornVideoItem(
             id: cleanVidId,
             title: tpCleanLink.title,
@@ -744,11 +1028,41 @@ class PluginPlaybackHelper {
           if (stream != null && stream.isNotEmpty) {
             tpCleanLink = tpCleanLink.copyWith(extractedMp4Url: stream);
           }
-        } catch (_) {}
+        } catch (e) {
+          tpPreResolveFailed = true;
+          debugPrint(
+            'PluginPlaybackHelper: TikPorn pre-resolution failed for $cleanOriginalUrl: $e',
+          );
+        }
+      }
+
+      if ((tpCleanLink.extractedMp4Url == null ||
+              tpCleanLink.extractedMp4Url!.isEmpty) &&
+          cleanOriginalUrl.isEmpty) {
+        if (context.mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(
+              content: Text('Unable to resolve TikPorn stream URL.'),
+              backgroundColor: AppColors.error,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+      }
+
+      if (tpPreResolveFailed && context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Fast stream pre-resolution failed; loading fallback stream...',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
 
       if (!context.mounted) return;
-      final cleanVidId = finalId.replaceFirst('tikporn_', '');
       final tpVideo = TikPornVideoItem(
         id: cleanVidId,
         title: tpCleanLink.title,
@@ -762,6 +1076,20 @@ class PluginPlaybackHelper {
           builder: (_) => TikPornReelsPlayerScreen(playlist: [tpVideo]),
         ),
       );
+      return;
+    }
+
+    if (cleanOriginalUrl.isEmpty &&
+        (link.extractedMp4Url == null || link.extractedMp4Url!.isEmpty)) {
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('No playable media URL found for this item.'),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
       return;
     }
 

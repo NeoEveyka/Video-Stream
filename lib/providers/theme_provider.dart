@@ -221,7 +221,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
         ? const Color(0xFF0F172A)
         : const Color(0xFFF5F7FA);
     currentTextSecondary = isLight
-        ? const Color(0xFF64748B)
+        ? const Color(0xFF475569)
         : const Color(0xFFA3AFBC);
     currentTextMuted = isLight
         ? const Color(0xFF64748B)
@@ -325,11 +325,11 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Color get textPrimaryColor =>
-      isLightTheme ? const Color(0xFF241A16) : const Color(0xFFF5F7FA);
+      isLightTheme ? const Color(0xFF0F172A) : const Color(0xFFF5F7FA);
   Color get textSecondaryColor =>
-      isLightTheme ? const Color(0xFF7B8490) : const Color(0xFFA3AFBC);
+      isLightTheme ? const Color(0xFF475569) : const Color(0xFFA3AFBC);
   Color get textMutedColor =>
-      isLightTheme ? const Color(0xFF7B8490) : const Color(0xFFA3AFBC);
+      isLightTheme ? const Color(0xFF64748B) : const Color(0xFFA3AFBC);
 
   Future<void> _loadFromPrefs() async {
     try {

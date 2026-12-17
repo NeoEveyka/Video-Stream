@@ -46,6 +46,9 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
   // Active sub-filter index within the current category
   int _selectedFilterIndex = 0;
   int _heroCurrentIndex = 0;
+  int _categoryLoadSeq = 0;
+  int _searchSeq = 0;
+  int _pageLoadSeq = 0;
 
   // Shelves data (loaded for initial / trending view)
   List<FrameXTVItem> _heroItems = [];
@@ -76,6 +79,7 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
   void dispose() {
     _debounceTimer?.cancel();
     _heroAutoSlideTimer?.cancel();
+    _scrollController.removeListener(_onScroll);
     _searchController.dispose();
     _scrollController.dispose();
     _heroPageController.dispose();
@@ -182,68 +186,61 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
 
   /// Initial load or when switching category mode
   Future<void> _loadCategoryData() async {
+    final loadSeq = ++_categoryLoadSeq;
+    _pageLoadSeq++;
+    _searchSeq++;
+    _debounceTimer?.cancel();
+    _heroAutoSlideTimer?.cancel();
+
+    final category = _currentCategory;
+
     setState(() {
       _isLoadingInitial = true;
+      _isLoadingMore = false;
+      _isSearching = false;
       _selectedFilterIndex = 0;
+      _heroCurrentIndex = 0;
       _currentPage = 1;
       _hasMore = true;
       _activeQuery = '';
+      _searchResults = [];
       _searchController.clear();
     });
+
+    if (_heroPageController.hasClients) {
+      _heroPageController.jumpToPage(0);
+    }
 
     final service = FrameXTVService.instance;
 
     try {
-      if (_currentCategory == FrameXTVCategoryType.movies) {
+      List<FrameXTVItem> trending;
+      List<FrameXTVItem> popular;
+      List<FrameXTVItem> topRated;
+      List<FrameXTVItem> spotlight;
+
+      if (category == FrameXTVCategoryType.movies) {
         final results = await Future.wait([
           service.fetchTrendingMovies(page: 1),
           service.fetchPopularMovies(page: 1),
           service.fetchTopRatedMovies(page: 1),
           service.fetchHindiMovies(page: 1),
         ]);
-
-        if (mounted) {
-          final trending = results[0];
-          final popular = results[1];
-          final topRated = results[2];
-          final hindi = results[3];
-
-          setState(() {
-            _trendingShelf = trending;
-            _popularShelf = popular;
-            _topRatedShelf = topRated;
-            _spotlightShelf = hindi;
-            _heroItems = trending.take(5).toList();
-            _gridItems = List.from(trending);
-            _isLoadingInitial = false;
-          });
-          _startHeroTimer();
-        }
-      } else if (_currentCategory == FrameXTVCategoryType.series) {
+        trending = results[0];
+        popular = results[1];
+        topRated = results[2];
+        spotlight = results[3];
+      } else if (category == FrameXTVCategoryType.series) {
         final results = await Future.wait([
           service.fetchTrendingSeries(page: 1),
           service.fetchPopularSeries(page: 1),
           service.fetchTopRatedSeries(page: 1),
           service.fetchByGenre(genreId: 10765, mediaType: 'tv', page: 1), // Sci-Fi & Fantasy
         ]);
-
-        if (mounted) {
-          final trending = results[0];
-          final popular = results[1];
-          final topRated = results[2];
-          final sciFi = results[3];
-
-          setState(() {
-            _trendingShelf = trending;
-            _popularShelf = popular;
-            _topRatedShelf = topRated;
-            _spotlightShelf = sciFi;
-            _heroItems = trending.take(5).toList();
-            _gridItems = List.from(trending);
-            _isLoadingInitial = false;
-          });
-          _startHeroTimer();
-        }
+        trending = results[0];
+        popular = results[1];
+        topRated = results[2];
+        spotlight = results[3];
       } else {
         // Anime
         final results = await Future.wait([
@@ -252,28 +249,31 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
           service.fetchAnimeMovies(page: 1),
           service.fetchAnimeBySubGenre(genreId: 10759, page: 1), // Action/Adventure Shonen
         ]);
-
-        if (mounted) {
-          final trendingAnime = results[0];
-          final topRatedAnime = results[1];
-          final animeMovies = results[2];
-          final shonen = results[3];
-
-          setState(() {
-            _trendingShelf = trendingAnime;
-            _popularShelf = shonen;
-            _topRatedShelf = topRatedAnime;
-            _spotlightShelf = animeMovies;
-            _heroItems = trendingAnime.take(5).toList();
-            _gridItems = List.from(trendingAnime);
-            _isLoadingInitial = false;
-          });
-          _startHeroTimer();
-        }
+        trending = results[0];
+        popular = results[3];
+        topRated = results[1];
+        spotlight = results[2];
       }
+
+      if (!mounted || loadSeq != _categoryLoadSeq) return;
+
+      setState(() {
+        _trendingShelf = trending;
+        _popularShelf = popular;
+        _topRatedShelf = topRated;
+        _spotlightShelf = spotlight;
+        _heroItems = trending.take(5).toList();
+        _heroCurrentIndex = 0;
+        _gridItems = List.from(trending);
+        _isLoadingInitial = false;
+      });
+      if (_heroPageController.hasClients) {
+        _heroPageController.jumpToPage(0);
+      }
+      _startHeroTimer();
     } catch (e) {
       debugPrint("Error loading FrameXTV category data: $e");
-      if (mounted) {
+      if (mounted && loadSeq == _categoryLoadSeq) {
         setState(() => _isLoadingInitial = false);
       }
     }
@@ -283,16 +283,27 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
   Future<void> _onFilterTabSelected(int index) async {
     if (_selectedFilterIndex == index) return;
 
+    final loadSeq = _categoryLoadSeq;
+    final pageSeq = ++_pageLoadSeq;
+    final category = _currentCategory;
+
     setState(() {
       _selectedFilterIndex = index;
       _isLoadingInitial = true;
+      _isLoadingMore = false;
       _currentPage = 1;
       _hasMore = true;
     });
 
-    final items = await _fetchItemsForCurrentFilter(1);
+    try {
+      final items = await _fetchItemsForCurrentFilter(
+        1,
+        category: category,
+        filterIndex: index,
+      );
 
-    if (mounted) {
+      if (!mounted || loadSeq != _categoryLoadSeq || pageSeq != _pageLoadSeq) return;
+
       setState(() {
         _gridItems = items;
         _isLoadingInitial = false;
@@ -300,14 +311,25 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
       }
+    } catch (e) {
+      debugPrint("Error switching FrameXTV filter tab: $e");
+      if (mounted && loadSeq == _categoryLoadSeq && pageSeq == _pageLoadSeq) {
+        setState(() => _isLoadingInitial = false);
+      }
     }
   }
 
-  Future<List<FrameXTVItem>> _fetchItemsForCurrentFilter(int page) async {
+  Future<List<FrameXTVItem>> _fetchItemsForCurrentFilter(
+    int page, {
+    FrameXTVCategoryType? category,
+    int? filterIndex,
+  }) async {
     final service = FrameXTVService.instance;
+    final activeCategory = category ?? _currentCategory;
+    final activeFilter = filterIndex ?? _selectedFilterIndex;
 
-    if (_currentCategory == FrameXTVCategoryType.movies) {
-      switch (_selectedFilterIndex) {
+    if (activeCategory == FrameXTVCategoryType.movies) {
+      switch (activeFilter) {
         case 0: // All Trending
           return await service.fetchTrendingMovies(page: page);
         case 1: // Popular
@@ -329,8 +351,8 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
         default:
           return await service.fetchTrendingMovies(page: page);
       }
-    } else if (_currentCategory == FrameXTVCategoryType.series) {
-      switch (_selectedFilterIndex) {
+    } else if (activeCategory == FrameXTVCategoryType.series) {
+      switch (activeFilter) {
         case 0: // Trending
           return await service.fetchTrendingSeries(page: page);
         case 1: // Popular
@@ -352,7 +374,7 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
       }
     } else {
       // Anime
-      switch (_selectedFilterIndex) {
+      switch (activeFilter) {
         case 0: // Trending
           return await service.fetchAnime(page: page);
         case 1: // Popular
@@ -375,29 +397,55 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
 
   Future<void> _loadMoreItems() async {
     if (_isLoadingMore || !_hasMore) return;
+    final loadSeq = _categoryLoadSeq;
+    final pageSeq = _pageLoadSeq;
+    final category = _currentCategory;
+    final filterIndex = _selectedFilterIndex;
+    final nextPage = _currentPage + 1;
+
     setState(() => _isLoadingMore = true);
 
-    final nextPage = _currentPage + 1;
-    final newItems = await _fetchItemsForCurrentFilter(nextPage);
+    try {
+      final newItems = await _fetchItemsForCurrentFilter(
+        nextPage,
+        category: category,
+        filterIndex: filterIndex,
+      );
 
-    if (mounted) {
+      if (!mounted || loadSeq != _categoryLoadSeq || pageSeq != _pageLoadSeq) return;
+
       setState(() {
         _currentPage = nextPage;
-        _isLoadingMore = false;
         if (newItems.isEmpty) {
           _hasMore = false;
         } else {
-          _gridItems.addAll(newItems);
+          final existingIds = _gridItems.map((e) => e.id).toSet();
+          final uniqueNew = newItems.where((item) => existingIds.add(item.id)).toList();
+          if (uniqueNew.isNotEmpty) {
+            _gridItems.addAll(uniqueNew);
+          } else {
+            _hasMore = false;
+          }
         }
       });
+    } catch (e) {
+      debugPrint("Error loading more FrameXTV items: $e");
+    } finally {
+      if (mounted && loadSeq == _categoryLoadSeq && pageSeq == _pageLoadSeq) {
+        setState(() => _isLoadingMore = false);
+      }
     }
   }
 
   void _onSearchChanged(String val) {
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 380), () async {
+      if (!mounted) return;
       final q = val.trim();
       if (q == _activeQuery) return;
+
+      final searchSeq = ++_searchSeq;
+      final category = _currentCategory;
 
       setState(() {
         _activeQuery = q;
@@ -405,37 +453,50 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
       });
 
       if (q.isEmpty) {
-        setState(() => _searchResults = []);
+        if (mounted) {
+          setState(() => _searchResults = []);
+        }
         return;
       }
 
-      final service = FrameXTVService.instance;
-      List<FrameXTVItem> results = [];
+      try {
+        final service = FrameXTVService.instance;
+        List<FrameXTVItem> results = [];
 
-      if (_currentCategory == FrameXTVCategoryType.movies) {
-        results = await service.searchMovies(query: q);
-      } else if (_currentCategory == FrameXTVCategoryType.series) {
-        results = await service.searchSeries(query: q);
-      } else {
-        results = await service.searchAnime(query: q);
-      }
+        if (category == FrameXTVCategoryType.movies) {
+          results = await service.searchMovies(query: q);
+        } else if (category == FrameXTVCategoryType.series) {
+          results = await service.searchSeries(query: q);
+        } else {
+          results = await service.searchAnime(query: q);
+        }
 
-      if (mounted) {
+        if (!mounted || searchSeq != _searchSeq || category != _currentCategory) return;
+
         setState(() {
           _searchResults = results;
           _isSearching = false;
         });
+      } catch (e) {
+        debugPrint("Error searching FrameXTV catalog: $e");
+        if (mounted && searchSeq == _searchSeq) {
+          setState(() => _isSearching = false);
+        }
       }
     });
   }
 
   void _clearSearch() {
+    _debounceTimer?.cancel();
+    _searchSeq++;
     _searchController.clear();
-    setState(() {
-      _activeQuery = '';
-      _isSearching = false;
-      _searchResults = [];
-    });
+    if (mounted) {
+      setState(() {
+        _activeQuery = '';
+        _isSearching = false;
+        _searchResults = [];
+      });
+    }
     FocusScope.of(context).unfocus();
   }
 
@@ -574,7 +635,13 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
                     children: [
                       Icon(Icons.movie_creation_rounded, size: 18, color: Color(0xFFEF4444)),
                       SizedBox(width: 10),
-                      Text("Movies (4K / HD)", style: TextStyle(fontWeight: FontWeight.w600)),
+                      Flexible(
+                        child: Text(
+                          "Movies (4K / HD)",
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -584,7 +651,13 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
                     children: [
                       Icon(Icons.tv_rounded, size: 18, color: Color(0xFF8B5CF6)),
                       SizedBox(width: 10),
-                      Text("TV Series (All Seasons)", style: TextStyle(fontWeight: FontWeight.w600)),
+                      Flexible(
+                        child: Text(
+                          "TV Series (All Seasons)",
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -594,7 +667,13 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
                     children: [
                       Icon(Icons.sports_esports_rounded, size: 18, color: Color(0xFFEC4899)),
                       SizedBox(width: 10),
-                      Text("Japanese Anime", style: TextStyle(fontWeight: FontWeight.w600)),
+                      Flexible(
+                        child: Text(
+                          "Japanese Anime",
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -630,11 +709,11 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
                   prefixIcon: Icon(
                     Icons.search_rounded,
                     size: 19,
-                    color: _activeQuery.isNotEmpty ? accent : Colors.white54,
+                    color: _activeQuery.isNotEmpty ? accent : AppColors.textMuted,
                   ),
                   suffixIcon: _activeQuery.isNotEmpty
                       ? IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 17, color: Colors.white54),
+                          icon: Icon(Icons.close_rounded, size: 17, color: AppColors.textMuted),
                           onPressed: _clearSearch,
                         )
                       : null,
@@ -684,7 +763,7 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.search_off_rounded, size: 54, color: Colors.white24),
+            Icon(Icons.search_off_rounded, size: 54, color: AppColors.textMuted),
             const SizedBox(height: 14),
             Text(
               "No ${_categoryTitle.replaceAll('FrameX ', '')} found for '$_activeQuery'",
@@ -714,7 +793,7 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
                 ),
                 Text(
                   '"$_activeQuery"',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white),
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.textPrimary),
                 ),
               ],
             ),
@@ -919,7 +998,7 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
                           placeholder: (context, url) => Container(color: AppColors.surfaceLight),
                           errorWidget: (context, url, error) => Container(
                             color: AppColors.surfaceLight,
-                            child: const Icon(Icons.broken_image_rounded, color: Colors.white24),
+                            child: Icon(Icons.broken_image_rounded, color: AppColors.textMuted),
                           ),
                         ),
 
@@ -1242,7 +1321,7 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
                     placeholder: (context, url) => Container(color: AppColors.surfaceLight),
                     errorWidget: (context, url, error) => Container(
                       color: AppColors.surfaceLight,
-                      child: const Icon(Icons.broken_image_rounded, color: Colors.white24),
+                      child: Icon(Icons.broken_image_rounded, color: AppColors.textMuted),
                     ),
                   ),
                 ),

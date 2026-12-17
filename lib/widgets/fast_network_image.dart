@@ -3,6 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../services/domain_resolver_service.dart';
 import '../utils/constants.dart';
+import 'skeleton_loader.dart';
 import 'video_thumbnail_widget.dart';
 
 /// Highly optimized network image with disk caching, shimmer placeholder,
@@ -39,12 +40,12 @@ class FastNetworkImage extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.width,
     this.height,
-    this.memCacheWidth = 960,
+    this.memCacheWidth = 480,
     this.placeholderColor,
     this.customPlaceholder,
     this.borderRadius,
     this.showFullWithBlur = false,
-    this.enhanceQuality = true,
+    this.enhanceQuality = false,
   });
 
   @override
@@ -90,15 +91,16 @@ class FastNetworkImage extends StatelessWidget {
       }
     }
 
-    // Decode at crisp high-DPI resolution while strictly preserving native aspect ratio.
+    // Decode at crisp resolution appropriate for card size while preserving native aspect ratio.
     final double dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
     final int effectiveMemWidth = memCacheWidth > 0
         ? (enhanceQuality
-            ? memCacheWidth.clamp(120, 2560)
-            : memCacheWidth.clamp(60, 2560))
+            ? memCacheWidth.clamp(120, 1920)
+            : memCacheWidth.clamp(60, 720))
         : ((width != null && width! > 0 && width! < 1200)
-            ? (width! * dpr * 1.25).round().clamp(160, 2560)
-            : 1080);
+            ? (width! * dpr).round().clamp(120, enhanceQuality ? 1920 : 720)
+            : (enhanceQuality ? 1080 : 480));
+    final int effectiveDiskCacheWidth = enhanceQuality ? 1920 : 1080;
 
     final Map<String, String> resolvedHeaders;
     if (DomainResolverService.isHotPicUrl(effectiveUrl) ||
@@ -171,8 +173,8 @@ class FastNetworkImage extends StatelessWidget {
                     height: height,
                     fit: BoxFit.cover,
                     memCacheWidth: effectiveMemWidth,
-                    maxWidthDiskCache: 1920,
-                    maxHeightDiskCache: 1920,
+                    maxWidthDiskCache: effectiveDiskCacheWidth,
+                    maxHeightDiskCache: effectiveDiskCacheWidth,
                     filterQuality: FilterQuality.medium,
                     fadeInDuration: const Duration(milliseconds: 60),
                     fadeOutDuration: const Duration(milliseconds: 30),
@@ -221,9 +223,9 @@ class FastNetworkImage extends StatelessWidget {
                         fit: BoxFit.contain,
                         alignment: Alignment.center,
                         memCacheWidth: effectiveMemWidth,
-                        maxWidthDiskCache: 2560,
-                        maxHeightDiskCache: 2560,
-                        filterQuality: FilterQuality.high,
+                        maxWidthDiskCache: effectiveDiskCacheWidth,
+                        maxHeightDiskCache: effectiveDiskCacheWidth,
+                        filterQuality: enhanceQuality ? FilterQuality.high : FilterQuality.medium,
                         fadeInDuration: const Duration(milliseconds: 60),
                         fadeOutDuration: const Duration(milliseconds: 30),
                         httpHeaders: resolvedHeaders,
@@ -244,9 +246,9 @@ class FastNetworkImage extends StatelessWidget {
                       fit: BoxFit.contain,
                       alignment: Alignment.center,
                       memCacheWidth: effectiveMemWidth,
-                      maxWidthDiskCache: 2560,
-                      maxHeightDiskCache: 2560,
-                      filterQuality: FilterQuality.high,
+                      maxWidthDiskCache: effectiveDiskCacheWidth,
+                      maxHeightDiskCache: effectiveDiskCacheWidth,
+                      filterQuality: enhanceQuality ? FilterQuality.high : FilterQuality.medium,
                       fadeInDuration: const Duration(milliseconds: 60),
                       fadeOutDuration: const Duration(milliseconds: 30),
                       httpHeaders: resolvedHeaders,
@@ -278,8 +280,8 @@ class FastNetworkImage extends StatelessWidget {
       fit: fit,
       memCacheWidth: effectiveMemWidth,
       memCacheHeight: null,
-      maxWidthDiskCache: 2560,
-      maxHeightDiskCache: 2560,
+      maxWidthDiskCache: effectiveDiskCacheWidth,
+      maxHeightDiskCache: effectiveDiskCacheWidth,
       filterQuality: enhanceQuality ? FilterQuality.high : FilterQuality.medium,
       fadeInDuration: const Duration(milliseconds: 60),
       fadeOutDuration: const Duration(milliseconds: 30),
@@ -418,25 +420,26 @@ class _ShimmerPlaceholderBox extends StatefulWidget {
 
 class _ShimmerPlaceholderBoxState extends State<_ShimmerPlaceholderBox>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
+  AnimationController? _localCtrl;
 
   @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
+  void dispose() {
+    _localCtrl?.dispose();
+    super.dispose();
+  }
+
+  AnimationController _getOrCreateLocalController() {
+    return _localCtrl ??= AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1250),
     )..repeat();
   }
 
   @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
+    final scopedAnim = ShimmerScope.maybeOf(context);
+    final Animation<double> activeAnim =
+        scopedAnim ?? _getOrCreateLocalController();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final base = isDark
         ? widget.baseColor
@@ -446,9 +449,12 @@ class _ShimmerPlaceholderBoxState extends State<_ShimmerPlaceholderBox>
         : Colors.white.withValues(alpha: 0.75);
 
     return AnimatedBuilder(
-      animation: _ctrl,
+      animation: activeAnim,
       builder: (context, _) {
-        final slide = (_ctrl.value * 2.4) - 1.2;
+        final double t = scopedAnim != null
+            ? ((activeAnim.value + 1.5) / 4.0).clamp(0.0, 1.0)
+            : activeAnim.value;
+        final slide = (t * 2.4) - 1.2;
         return Container(
           width: widget.width,
           height: widget.height,

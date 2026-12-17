@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -39,7 +41,13 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
   bool _isLoading = true;
   bool _showControls = true;
   bool _isLandscape = false;
+  String? _loadError;
   String _activeUrl = '';
+  Timer? _loadTimeoutTimer;
+  Timer? _controlsHideTimer;
+
+  static const Duration _loadTimeout = Duration(seconds: 15);
+  static const Duration _controlsAutoHideDelay = Duration(seconds: 4);
 
   @override
   void initState() {
@@ -51,11 +59,18 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
 
     WakelockPlus.enable();
     _initWebView();
+    _scheduleControlsAutoHide();
   }
 
   @override
   void dispose() {
+    _loadTimeoutTimer?.cancel();
+    _controlsHideTimer?.cancel();
+    try {
+      _webViewController.loadRequest(Uri.parse('about:blank'));
+    } catch (_) {}
     WakelockPlus.disable();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     // Restore default orientation
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,
@@ -66,14 +81,77 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
     super.dispose();
   }
 
-  void _initWebView() {
-    _activeUrl = FrameXTVStreamExtractor.instance.getEmbedUrlForServer(
+  String _buildActiveUrl() {
+    return FrameXTVStreamExtractor.instance.getEmbedUrlForServer(
       serverId: _currentServer,
       mediaType: widget.item.mediaType,
       tmdbId: widget.item.id,
       season: _currentSeason,
       episode: _currentEpisode,
     );
+  }
+
+  void _startLoadWatchdog() {
+    _loadTimeoutTimer?.cancel();
+    _loadTimeoutTimer = Timer(_loadTimeout, () {
+      if (!mounted || !_isLoading) return;
+      setState(() {
+        _isLoading = false;
+        _loadError = 'Stream timed out while loading. Please retry or switch server.';
+      });
+    });
+  }
+
+  void _cancelLoadWatchdog() {
+    _loadTimeoutTimer?.cancel();
+    _loadTimeoutTimer = null;
+  }
+
+  void _scheduleControlsAutoHide() {
+    _controlsHideTimer?.cancel();
+    if (!_showControls) return;
+    _controlsHideTimer = Timer(_controlsAutoHideDelay, () {
+      if (!mounted || !_showControls) return;
+      setState(() => _showControls = false);
+    });
+  }
+
+  void _revealControls() {
+    if (!mounted) return;
+    setState(() => _showControls = true);
+    _scheduleControlsAutoHide();
+  }
+
+  void _loadCurrentStream() {
+    _activeUrl = _buildActiveUrl();
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
+    _startLoadWatchdog();
+    _scheduleControlsAutoHide();
+    _webViewController.loadRequest(Uri.parse(_activeUrl));
+  }
+
+  void _retryCurrentStream() {
+    if (!mounted) return;
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
+    _startLoadWatchdog();
+    _scheduleControlsAutoHide();
+    if (_activeUrl.isEmpty) {
+      _activeUrl = _buildActiveUrl();
+      _webViewController.loadRequest(Uri.parse(_activeUrl));
+    } else {
+      _webViewController.loadRequest(Uri.parse(_activeUrl));
+    }
+  }
+
+  void _initWebView() {
+    _activeUrl = _buildActiveUrl();
+    _startLoadWatchdog();
 
     _webViewController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -92,9 +170,17 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
             return NavigationDecision.navigate;
           },
           onPageStarted: (url) {
-            if (mounted) setState(() => _isLoading = true);
+            if (url == 'about:blank') return;
+            _startLoadWatchdog();
+            if (mounted) {
+              setState(() {
+                _isLoading = true;
+                _loadError = null;
+              });
+            }
           },
           onPageFinished: (url) {
+            _cancelLoadWatchdog();
             if (mounted) setState(() => _isLoading = false);
             // Inject minor CSS tweak to make embed player responsive
             _webViewController.runJavaScript('''
@@ -108,6 +194,17 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
           },
           onWebResourceError: (error) {
             debugPrint("FrameXTV WebView error: ${error.description}");
+            if (error.isForMainFrame ?? true) {
+              _cancelLoadWatchdog();
+              if (mounted) {
+                setState(() {
+                  _isLoading = false;
+                  _loadError = error.description.isNotEmpty
+                      ? error.description
+                      : 'Unable to load stream from server.';
+                });
+              }
+            }
           },
         ),
       )
@@ -115,50 +212,29 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
   }
 
   void _switchServer(int newServerId) {
-    if (_currentServer == newServerId) return;
-    setState(() {
-      _currentServer = newServerId;
-      _isLoading = true;
-    });
-
-    _activeUrl = FrameXTVStreamExtractor.instance.getEmbedUrlForServer(
-      serverId: _currentServer,
-      mediaType: widget.item.mediaType,
-      tmdbId: widget.item.id,
-      season: _currentSeason,
-      episode: _currentEpisode,
-    );
-
-    _webViewController.loadRequest(Uri.parse(_activeUrl));
+    if (_currentServer == newServerId && _loadError == null) return;
+    _currentServer = newServerId;
+    _loadCurrentStream();
   }
 
   void _switchEpisode(FrameXTVEpisode ep) {
-    setState(() {
-      _currentEpisode = ep.episodeNumber;
-      _currentSeason = ep.seasonNumber;
-      _currentEpTitle = ep.name;
-      _isLoading = true;
-    });
-
-    _activeUrl = FrameXTVStreamExtractor.instance.getEmbedUrlForServer(
-      serverId: _currentServer,
-      mediaType: widget.item.mediaType,
-      tmdbId: widget.item.id,
-      season: _currentSeason,
-      episode: _currentEpisode,
-    );
-
-    _webViewController.loadRequest(Uri.parse(_activeUrl));
+    _currentEpisode = ep.episodeNumber;
+    _currentSeason = ep.seasonNumber;
+    _currentEpTitle = ep.name;
+    _loadCurrentStream();
   }
 
   void _toggleOrientation() {
     setState(() => _isLandscape = !_isLandscape);
+    _scheduleControlsAutoHide();
     if (_isLandscape) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       SystemChrome.setPreferredOrientations([
         DeviceOrientation.landscapeLeft,
         DeviceOrientation.landscapeRight,
       ]);
     } else {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       SystemChrome.setPreferredOrientations([
         DeviceOrientation.portraitUp,
         DeviceOrientation.portraitDown,
@@ -174,6 +250,7 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
+        final colorScheme = Theme.of(ctx).colorScheme;
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
@@ -186,7 +263,7 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: Colors.white24,
+                      color: colorScheme.onSurface.withValues(alpha: 0.24),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -242,7 +319,7 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
                                 isSelected
                                     ? Icons.radio_button_checked_rounded
                                     : Icons.radio_button_off_rounded,
-                                color: isSelected ? const Color(0xFF6366F1) : Colors.white38,
+                                color: isSelected ? colorScheme.primary : AppColors.textMuted,
                                 size: 18,
                               ),
                               const SizedBox(width: 10),
@@ -255,8 +332,10 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
                                         Text(
                                           s.name,
                                           style: TextStyle(
-                                            color: isSelected ? Colors.white : AppColors.textPrimary,
-                                            fontWeight: FontWeight.w600,
+                                            color: isSelected
+                                                ? colorScheme.primary
+                                                : AppColors.textPrimary,
+                                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
                                             fontSize: 13,
                                           ),
                                         ),
@@ -314,6 +393,7 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
+        final colorScheme = Theme.of(ctx).colorScheme;
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
@@ -326,7 +406,7 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: Colors.white24,
+                      color: colorScheme.onSurface.withValues(alpha: 0.24),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -364,10 +444,16 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
                             : AppColors.surfaceLight,
                         leading: CircleAvatar(
                           radius: 14,
-                          backgroundColor: isSelected ? const Color(0xFF6366F1) : Colors.white12,
+                          backgroundColor: isSelected
+                              ? colorScheme.primary
+                              : colorScheme.surfaceContainerHighest,
                           child: Text(
                             "${ep.episodeNumber}",
-                            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              color: isSelected ? colorScheme.onPrimary : AppColors.textPrimary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                         title: Text(
@@ -375,7 +461,7 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: isSelected ? Colors.white : AppColors.textPrimary,
+                            color: isSelected ? colorScheme.primary : AppColors.textPrimary,
                             fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                             fontSize: 12.5,
                           ),
@@ -410,7 +496,14 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
           // 1. WebView Video Player
           Positioned.fill(
             child: GestureDetector(
-              onTap: () => setState(() => _showControls = !_showControls),
+              onTap: () {
+                if (_showControls) {
+                  _controlsHideTimer?.cancel();
+                  setState(() => _showControls = false);
+                } else {
+                  _revealControls();
+                }
+              },
               child: WebViewWidget(controller: _webViewController),
             ),
           ),
@@ -444,7 +537,131 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
               ),
             ),
 
-          // 3. Floating Overlay Top Bar Controls
+          // 2b. Error / Timeout Overlay
+          if (_loadError != null && !_isLoading)
+            Positioned.fill(
+              child: Container(
+                color: Colors.black.withValues(alpha: 0.88),
+                padding: const EdgeInsets.symmetric(horizontal: 28),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.error_outline_rounded,
+                        color: Colors.redAccent,
+                        size: 46,
+                      ),
+                      const SizedBox(height: 14),
+                      const Text(
+                        "Stream Failed to Load",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _loadError!,
+                        textAlign: TextAlign.center,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.72),
+                          fontSize: 12.5,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 10,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          ElevatedButton.icon(
+                            onPressed: _retryCurrentStream,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF6366F1),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: const Text(
+                              "Retry",
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              _revealControls();
+                              _showServerSheet();
+                            },
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Colors.white38),
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            icon: const Icon(Icons.dns_rounded, size: 18),
+                            label: const Text(
+                              "Switch Server",
+                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+          // 3. Persistent Controls Restore Pill (when overlay is hidden)
+          if (!_showControls)
+            Positioned(
+              top: 8,
+              right: 12,
+              child: SafeArea(
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    key: const ValueKey('framextv_show_controls_pill'),
+                    onTap: _revealControls,
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.58),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: Colors.white24),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.tune_rounded, color: Colors.white, size: 15),
+                          SizedBox(width: 4),
+                          Text(
+                            "Controls",
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          // 4. Floating Overlay Top Bar Controls
           if (_showControls)
             Positioned(
               top: 0,
@@ -505,7 +722,10 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
 
                       // Server Switcher Chip
                       InkWell(
-                        onTap: _showServerSheet,
+                        onTap: () {
+                          _scheduleControlsAutoHide();
+                          _showServerSheet();
+                        },
                         borderRadius: BorderRadius.circular(16),
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -538,7 +758,10 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
                         IconButton(
                           icon: const Icon(Icons.video_library_rounded, color: Colors.white, size: 20),
                           tooltip: "Episodes",
-                          onPressed: _showEpisodesSheet,
+                          onPressed: () {
+                            _scheduleControlsAutoHide();
+                            _showEpisodesSheet();
+                          },
                         ),
 
                       // Fullscreen Orientation Toggle
@@ -557,7 +780,12 @@ class _FrameXTVInAppPlayerScreenState extends State<FrameXTVInAppPlayerScreen> {
                         icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
                         tooltip: "Reload",
                         onPressed: () {
-                          setState(() => _isLoading = true);
+                          setState(() {
+                            _isLoading = true;
+                            _loadError = null;
+                          });
+                          _startLoadWatchdog();
+                          _scheduleControlsAutoHide();
                           _webViewController.reload();
                         },
                       ),

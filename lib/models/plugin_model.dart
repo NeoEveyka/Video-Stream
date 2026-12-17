@@ -131,6 +131,7 @@ class PluginModel {
       isPornhub ||
       isXHamster ||
       isPimpbunny ||
+      isTikPorn ||
       config['isAdult'] == true ||
       config['is18Plus'] == true ||
       name.toLowerCase().contains('18+') ||

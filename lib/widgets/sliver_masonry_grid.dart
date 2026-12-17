@@ -25,6 +25,7 @@ class SliverMasonryGrid extends SliverMultiBoxAdaptorWidget {
   final int crossAxisCount;
   final double mainAxisSpacing;
   final double crossAxisSpacing;
+  final int cacheGeneration;
 
   const SliverMasonryGrid({
     super.key,
@@ -32,6 +33,7 @@ class SliverMasonryGrid extends SliverMultiBoxAdaptorWidget {
     required this.crossAxisCount,
     this.mainAxisSpacing = 0.0,
     this.crossAxisSpacing = 0.0,
+    this.cacheGeneration = 0,
   }) : assert(crossAxisCount > 0);
 
   @override
@@ -46,6 +48,7 @@ class SliverMasonryGrid extends SliverMultiBoxAdaptorWidget {
       crossAxisCount: crossAxisCount,
       mainAxisSpacing: mainAxisSpacing,
       crossAxisSpacing: crossAxisSpacing,
+      cacheGeneration: cacheGeneration,
     );
   }
 
@@ -57,7 +60,8 @@ class SliverMasonryGrid extends SliverMultiBoxAdaptorWidget {
     renderObject
       ..crossAxisCount = crossAxisCount
       ..mainAxisSpacing = mainAxisSpacing
-      ..crossAxisSpacing = crossAxisSpacing;
+      ..crossAxisSpacing = crossAxisSpacing
+      ..cacheGeneration = cacheGeneration;
   }
 }
 
@@ -65,6 +69,7 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
   int _crossAxisCount;
   double _mainAxisSpacing;
   double _crossAxisSpacing;
+  int _cacheGeneration;
 
   final List<_MasonryLayoutEntry> _layoutCache = [];
   double? _lastCrossAxisExtent;
@@ -75,15 +80,18 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
     required int crossAxisCount,
     double mainAxisSpacing = 0.0,
     double crossAxisSpacing = 0.0,
+    int cacheGeneration = 0,
   })  : _crossAxisCount = crossAxisCount,
         _mainAxisSpacing = mainAxisSpacing,
-        _crossAxisSpacing = crossAxisSpacing;
+        _crossAxisSpacing = crossAxisSpacing,
+        _cacheGeneration = cacheGeneration;
 
   int get crossAxisCount => _crossAxisCount;
   set crossAxisCount(int value) {
     if (_crossAxisCount == value) return;
     _crossAxisCount = value;
     _layoutCache.clear();
+    _lastChildCount = null;
     markNeedsLayout();
   }
 
@@ -92,6 +100,7 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
     if (_mainAxisSpacing == value) return;
     _mainAxisSpacing = value;
     _layoutCache.clear();
+    _lastChildCount = null;
     markNeedsLayout();
   }
 
@@ -100,11 +109,20 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
     if (_crossAxisSpacing == value) return;
     _crossAxisSpacing = value;
     _layoutCache.clear();
+    _lastChildCount = null;
     markNeedsLayout();
+  }
+
+  int get cacheGeneration => _cacheGeneration;
+  set cacheGeneration(int value) {
+    if (_cacheGeneration == value) return;
+    _cacheGeneration = value;
+    invalidateMasonryCache();
   }
 
   void invalidateMasonryCache() {
     _layoutCache.clear();
+    _lastChildCount = null;
     markNeedsLayout();
   }
 
@@ -143,11 +161,12 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
     }
 
     final double crossAxisExtent = constraints.crossAxisExtent;
-    if (_lastCrossAxisExtent != crossAxisExtent || _lastChildCount != childCount) {
+    if (_lastCrossAxisExtent != crossAxisExtent ||
+        (_lastChildCount != null && childCount < _lastChildCount!)) {
       _layoutCache.clear();
-      _lastCrossAxisExtent = crossAxisExtent;
-      _lastChildCount = childCount;
     }
+    _lastCrossAxisExtent = crossAxisExtent;
+    _lastChildCount = childCount;
 
     final double totalSpacing = (_crossAxisCount - 1) * _crossAxisSpacing;
     final double columnWidth =
@@ -213,6 +232,16 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
     RenderBox? child = firstChild;
     while (child != null && indexOf(child) < firstNeededIndex) {
       child = childAfter(child);
+    }
+    if (child == null && leadingGarbage > 0) {
+      collectGarbage(leadingGarbage, 0);
+      leadingGarbage = 0;
+      if (!addInitialChild(index: firstNeededIndex, layoutOffset: 0.0)) {
+        geometry = SliverGeometry.zero;
+        childManager.didFinishLayout();
+        return;
+      }
+      child = firstChild;
     }
 
     int lastLaidOutIndex = firstNeededIndex - 1;

@@ -411,6 +411,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
       return _buildPinterestCard(context, theme, accent, displayImageUrl, isLiveTv);
     }
 
+    final double cardRadius = inGrid ? 14.0 : 16.0;
     return RepaintBoundary(
       child: MouseRegion(
         onEnter: (_) => setState(() => _isHovered = true),
@@ -419,7 +420,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
       child: AnimatedPressable(
         scaleFactor: 0.97,
         onTap: () => _handleTap(context),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(cardRadius),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           margin: EdgeInsets.only(bottom: inGrid ? 0 : 16),
@@ -437,7 +438,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(cardRadius),
             border: Border.all(
               color: _isHovered
                   ? accent.withValues(alpha: 0.85)
@@ -450,20 +451,21 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
               if (_isHovered)
                 BoxShadow(
                   color: accent.withValues(alpha: 0.22),
-                  blurRadius: 14,
-                  spreadRadius: 1,
+                  blurRadius: 12,
                   offset: const Offset(0, 3),
                 )
               else
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.25),
+                  color: Colors.black.withValues(
+                    alpha: theme.isLightTheme ? 0.07 : 0.22,
+                  ),
                   blurRadius: 8,
                   offset: const Offset(0, 2),
                 ),
             ],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(15),
+            borderRadius: BorderRadius.circular(cardRadius),
             clipBehavior: Clip.antiAlias,
             child: inGrid
                 ? _buildGridContent(
@@ -562,9 +564,17 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
                   color: theme.isLightTheme
                       ? Colors.grey.shade200
                       : const Color(0xFF141724),
+                  border: Border.all(
+                    color: theme.glassBorderColor.withValues(
+                      alpha: theme.isLightTheme ? 0.6 : 0.45,
+                    ),
+                    width: 0.8,
+                  ),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.14),
+                      color: Colors.black.withValues(
+                        alpha: theme.isLightTheme ? 0.08 : 0.16,
+                      ),
                       blurRadius: 6,
                       offset: const Offset(0, 2),
                     ),
@@ -582,8 +592,9 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
                         FastNetworkImage(
                           imageUrl: imageUrl,
                           fit: BoxFit.cover,
-                          memCacheWidth: 720,
-                          enhanceQuality: true,
+                          showFullWithBlur: false,
+                          enhanceQuality: false,
+                          memCacheWidth: 480,
                         ),
                       if (is18Plus)
                         Positioned(
@@ -732,10 +743,9 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
-            final uid = context.read<AuthProvider>().userModel.uid;
-            final isSaved = context.watch<LinkProvider>().isLinkSaved(
-              uid,
-              item.toLinkModel(uid),
+            final uid = ctx.read<AuthProvider>().userModel.uid;
+            final isSaved = ctx.select<LinkProvider, bool>(
+              (p) => p.isLinkSaved(uid, item.toLinkModel(uid)),
             );
             return Container(
               margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
@@ -1091,8 +1101,9 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     }
     return FastNetworkImage(
       imageUrl: imageUrl,
-      fit: BoxFit.contain,
-      showFullWithBlur: true,
+      fit: BoxFit.cover,
+      showFullWithBlur: false,
+      enhanceQuality: false,
       memCacheWidth: 480,
     );
   }
@@ -1276,21 +1287,26 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
                   !item.category.toLowerCase().contains('18+') &&
                   !item.category.toLowerCase().contains('adult') &&
                   item.category.toLowerCase() != _pluginDisplayName.toLowerCase())
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2.5),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.75),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: Colors.white24, width: 0.6),
-                  ),
-                  child: Text(
-                    item.category,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w600,
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 96),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2.5),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.75),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.white24, width: 0.6),
+                      ),
+                      child: Text(
+                        item.category,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                   ),
                 ),

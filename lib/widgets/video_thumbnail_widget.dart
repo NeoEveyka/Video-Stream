@@ -51,6 +51,7 @@ class _VideoThumbnailWidgetState extends State<VideoThumbnailWidget> {
       _playerController?.dispose();
       _playerController = null;
       _playerInitialized = false;
+      _isExtracting = false;
       _extractedFilePath =
           VideoThumbnailService.getCachedThumbnailPathSync(widget.videoUrl);
       if (_extractedFilePath == null && widget.videoUrl.isNotEmpty) {
@@ -66,13 +67,17 @@ class _VideoThumbnailWidgetState extends State<VideoThumbnailWidget> {
   }
 
   Future<void> _startExtraction() async {
-    if (_isExtracting || widget.videoUrl.isEmpty) return;
+    final requestedUrl = widget.videoUrl;
+    if (_isExtracting || requestedUrl.isEmpty) return;
     _isExtracting = true;
 
     try {
       final path =
-          await VideoThumbnailService.instance.getThumbnail(widget.videoUrl);
-      if (mounted && path != null && File(path).existsSync()) {
+          await VideoThumbnailService.instance.getThumbnail(requestedUrl);
+      if (mounted &&
+          widget.videoUrl == requestedUrl &&
+          path != null &&
+          File(path).existsSync()) {
         setState(() {
           _extractedFilePath = path;
           _isExtracting = false;
@@ -83,7 +88,7 @@ class _VideoThumbnailWidgetState extends State<VideoThumbnailWidget> {
 
     // No video player fallback on feed items to guarantee zero audio interruptions
     // and butter-smooth 120fps startup
-    if (mounted) {
+    if (mounted && widget.videoUrl == requestedUrl) {
       setState(() => _isExtracting = false);
     }
   }

@@ -34,12 +34,18 @@ import 'tikporn_service.dart';
 /// Central Core Service for Dynamic Community Plugins & Extensible Git Repositories
 class PluginService {
   static final PluginService instance = PluginService._internal();
-  PluginService._internal() {
+  final http.Client _httpClient;
+
+  PluginService._internal() : _httpClient = http.Client() {
     _installedPlugins.addAll([
       hdhub4uOfficialPlugin.copyWith(isInstalled: true, isEnabled: true),
       framextvOfficialPlugin.copyWith(isInstalled: true, isEnabled: true),
     ]);
   }
+
+  @visibleForTesting
+  PluginService.forTesting({http.Client? httpClient})
+      : _httpClient = httpClient ?? http.Client();
 
   static const String officialRepoUrl =
       'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/repo.json';
@@ -241,6 +247,56 @@ class PluginService {
     },
   );
 
+  static const PluginModel dailymotionOfficialPlugin = PluginModel(
+    id: 'com.community.dailymotion',
+    name: 'Dailymotion Extractor',
+    version: '1.0.0',
+    description:
+        'Resolves Dailymotion video URLs to high-speed playable HLS/MP4 streams.',
+    author: 'Open Community',
+    type: PluginType.videoExtractor,
+    iconUrl: 'https://static1.dmcdn.net/images/neon/favicons/favicon-32x32.png',
+    downloadUrl:
+        'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/dailymotion_provider.json',
+    sourceUrl: 'https://github.com/NeoEveyka/HeyEV-Plugins',
+    supportedDomains: ['dailymotion.com', 'dai.ly'],
+    isEnabled: true,
+    isInstalled: true,
+    config: {
+      'extractType': 'api',
+      'metadataEndpoint':
+          'https://api.dailymotion.com/video/{id}?fields=id,title,thumbnail_720_url,duration',
+      'streamEndpoint':
+          'https://www.dailymotion.com/player/metadata/video/{id}',
+    },
+  );
+
+  static const PluginModel archiveorgOfficialPlugin = PluginModel(
+    id: 'org.community.archiveorg',
+    name: 'Internet Archive Media',
+    version: '1.0.0',
+    description:
+        'Browse, search and stream classic public domain movies and media from Archive.org.',
+    author: 'Archive.org Community',
+    type: PluginType.websiteScraper,
+    iconUrl: 'https://archive.org/images/glogo.png',
+    downloadUrl:
+        'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/archiveorg_provider.json',
+    sourceUrl: 'https://github.com/NeoEveyka/HeyEV-Plugins',
+    supportedDomains: ['archive.org'],
+    isEnabled: true,
+    isInstalled: true,
+    config: {
+      'baseUrl': 'https://archive.org',
+      'catalogEndpoint':
+          'https://archive.org/advancedsearch.php?q=mediatype%3Amovies&fl%5B%5D=identifier,title,description,downloads&sort%5B%5D=downloads+desc&rows=30&page={page}&output=json',
+      'searchEndpoint':
+          'https://archive.org/advancedsearch.php?q=mediatype%3Amovies+AND+{query}&fl%5B%5D=identifier,title,description,downloads&sort%5B%5D=downloads+desc&rows=30&page={page}&output=json',
+      'streamTemplate': 'https://archive.org/download/{id}/{id}.mp4',
+      'thumbnailTemplate': 'https://archive.org/services/img/{id}',
+    },
+  );
+
   void _seedDefaultPlugins() {
     _installedPlugins.addAll([
       hdhub4uOfficialPlugin.copyWith(
@@ -248,51 +304,18 @@ class PluginService {
         isEnabled: true,
       ),
       livetvOfficialPlugin.copyWith(isInstalled: true, isEnabled: true),
-      const PluginModel(
-        id: 'com.community.dailymotion',
-        name: 'Dailymotion Extractor',
-        version: '1.0.0',
-        description: 'Resolves Dailymotion video URLs to high-speed playable HLS/MP4 streams.',
-        author: 'Open Community',
-        type: PluginType.videoExtractor,
-        iconUrl: 'https://static1.dmcdn.net/images/neon/favicons/favicon-32x32.png',
-        downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/dailymotion_provider.json',
-        sourceUrl: 'https://github.com/NeoEveyka/HeyEV-Plugins',
-        supportedDomains: ['dailymotion.com', 'dai.ly'],
-        isEnabled: true,
+      dailymotionOfficialPlugin.copyWith(
         isInstalled: true,
-        config: {
-          'extractType': 'api',
-          'metadataEndpoint': 'https://api.dailymotion.com/video/{id}?fields=id,title,thumbnail_720_url,duration',
-          'streamEndpoint': 'https://www.dailymotion.com/player/metadata/video/{id}',
-        },
+        isEnabled: true,
       ),
-      const PluginModel(
-        id: 'org.community.archiveorg',
-        name: 'Internet Archive Media',
-        version: '1.0.0',
-        description: 'Browse, search and stream classic public domain movies and media from Archive.org.',
-        author: 'Archive.org Community',
-        type: PluginType.websiteScraper,
-        iconUrl: 'https://archive.org/images/glogo.png',
-        downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/archiveorg_provider.json',
-        sourceUrl: 'https://github.com/NeoEveyka/HeyEV-Plugins',
-        supportedDomains: ['archive.org'],
-        isEnabled: true,
+      archiveorgOfficialPlugin.copyWith(
         isInstalled: true,
-        config: {
-          'baseUrl': 'https://archive.org',
-          'catalogEndpoint': 'https://archive.org/advancedsearch.php?q=mediatype%3Amovies&fl%5B%5D=identifier,title,description,downloads&sort%5B%5D=downloads+desc&rows=30&page={page}&output=json',
-          'searchEndpoint': 'https://archive.org/advancedsearch.php?q=mediatype%3Amovies+AND+{query}&fl%5B%5D=identifier,title,description,downloads&sort%5B%5D=downloads+desc&rows=30&page={page}&output=json',
-          'streamTemplate': 'https://archive.org/download/{id}/{id}.mp4',
-          'thumbnailTemplate': 'https://archive.org/services/img/{id}',
-        },
+        isEnabled: true,
       ),
       framextvOfficialPlugin.copyWith(
         isInstalled: true,
         isEnabled: true,
       ),
-
     ]);
   }
 
@@ -885,30 +908,37 @@ class PluginService {
 
   /// Fetches repo.json from all configured Git repositories
   Future<List<PluginRepositoryModel>> refreshRepositories() async {
-    final List<PluginRepositoryModel> updated = [];
-
-    for (final repoUrl in _repositoryUrls) {
-      try {
-        final res = await http.get(Uri.parse(repoUrl)).timeout(const Duration(seconds: 8));
-        if (res.statusCode == 200) {
-          final data = jsonDecode(res.body);
-          if (data is Map) {
-            final repo = PluginRepositoryModel.fromJson(
-              Map<String, dynamic>.from(data),
-              sourceUrl: repoUrl,
-            );
-            // Purge any AuntyMaza references from remote plugins
-            final sanitizedPlugins = repo.plugins.where((p) =>
-              !p.id.toLowerCase().contains('auntymaza') &&
-              !p.name.toLowerCase().contains('auntymaza')
-            ).toList();
-            updated.add(repo.copyWith(plugins: sanitizedPlugins));
+    final results = await Future.wait(
+      _repositoryUrls.map((repoUrl) async {
+        try {
+          final res = await _httpClient
+              .get(Uri.parse(repoUrl))
+              .timeout(const Duration(seconds: 8));
+          if (res.statusCode == 200) {
+            final data = jsonDecode(res.body);
+            if (data is Map) {
+              final repo = PluginRepositoryModel.fromJson(
+                Map<String, dynamic>.from(data),
+                sourceUrl: repoUrl,
+              );
+              // Purge any AuntyMaza references from remote plugins
+              final sanitizedPlugins = repo.plugins
+                  .where((p) =>
+                      !p.id.toLowerCase().contains('auntymaza') &&
+                      !p.name.toLowerCase().contains('auntymaza'))
+                  .toList();
+              return repo.copyWith(plugins: sanitizedPlugins);
+            }
           }
+        } catch (e) {
+          debugPrint("Failed to fetch repository from $repoUrl: $e");
         }
-      } catch (e) {
-        debugPrint("Failed to fetch repository from $repoUrl: $e");
-      }
-    }
+        return null;
+      }),
+    );
+
+    final List<PluginRepositoryModel> updated =
+        results.whereType<PluginRepositoryModel>().toList();
 
     _loadedRepositories.clear();
     _loadedRepositories.addAll(updated);
@@ -923,7 +953,9 @@ class PluginService {
 
     // Validate by attempting to fetch
     try {
-      final res = await http.get(Uri.parse(clean)).timeout(const Duration(seconds: 6));
+      final res = await _httpClient
+          .get(Uri.parse(clean))
+          .timeout(const Duration(seconds: 6));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map && (data.containsKey('plugins') || data.containsKey('repositoryName'))) {
@@ -1189,7 +1221,9 @@ class PluginService {
       // If plugin provides a downloadUrl for extended config, fetch it
       if (plugin.downloadUrl.isNotEmpty && (plugin.config.isEmpty || plugin.downloadUrl.endsWith('.json'))) {
         try {
-          final res = await http.get(Uri.parse(plugin.downloadUrl)).timeout(const Duration(seconds: 6));
+          final res = await _httpClient
+              .get(Uri.parse(plugin.downloadUrl))
+              .timeout(const Duration(seconds: 6));
           if (res.statusCode == 200) {
             final data = jsonDecode(res.body);
             if (data is Map) {
@@ -1255,7 +1289,9 @@ class PluginService {
 
   Future<bool> importPluginFromUrl(String url) async {
     try {
-      final res = await http.get(Uri.parse(url.trim())).timeout(const Duration(seconds: 8));
+      final res = await _httpClient
+          .get(Uri.parse(url.trim()))
+          .timeout(const Duration(seconds: 8));
       if (res.statusCode == 200) {
         return await importPluginFromJson(res.body);
       }
@@ -1423,20 +1459,38 @@ class PluginService {
           final metaUrl = 'https://api.dailymotion.com/video/$videoId?fields=id,title,thumbnail_720_url,duration';
           final playerMetaUrl = 'https://www.dailymotion.com/player/metadata/video/$videoId';
 
-          final resMeta = await http.get(Uri.parse(metaUrl)).timeout(const Duration(seconds: 5));
-          final resPlayer = await http.get(Uri.parse(playerMetaUrl)).timeout(const Duration(seconds: 5));
+          final responses = await Future.wait<http.Response?>([
+            _httpClient
+                .get(Uri.parse(metaUrl))
+                .timeout(const Duration(seconds: 5))
+                .then<http.Response?>((r) => r)
+                .catchError((e) {
+              debugPrint("Dailymotion metadata fetch note: $e");
+              return null;
+            }),
+            _httpClient
+                .get(Uri.parse(playerMetaUrl))
+                .timeout(const Duration(seconds: 5))
+                .then<http.Response?>((r) => r)
+                .catchError((e) {
+              debugPrint("Dailymotion player metadata fetch note: $e");
+              return null;
+            }),
+          ]);
+          final resMeta = responses[0];
+          final resPlayer = responses[1];
 
           String title = "Dailymotion Video";
           String thumb = "";
           String stream = "";
 
-          if (resMeta.statusCode == 200) {
+          if (resMeta != null && resMeta.statusCode == 200) {
             final j = jsonDecode(resMeta.body);
             title = j['title'] ?? title;
             thumb = j['thumbnail_720_url'] ?? "";
           }
 
-          if (resPlayer.statusCode == 200) {
+          if (resPlayer != null && resPlayer.statusCode == 200) {
             final jp = jsonDecode(resPlayer.body);
             final qualities = jp['qualities'] as Map<String, dynamic>?;
             if (qualities != null) {
@@ -1451,7 +1505,7 @@ class PluginService {
           if (stream.isEmpty) {
             try {
               final embedUrl = 'https://www.dailymotion.com/embed/video/$videoId';
-              final embedRes = await http.get(Uri.parse(embedUrl), headers: {
+              final embedRes = await _httpClient.get(Uri.parse(embedUrl), headers: {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
               }).timeout(const Duration(seconds: 5));
               if (embedRes.statusCode == 200) {
@@ -1548,7 +1602,9 @@ class PluginService {
           headers.addAll(Map<String, String>.from(cfg['headers']));
         }
 
-        final pageRes = await http.get(Uri.parse(targetUrl), headers: headers).timeout(const Duration(seconds: 7));
+        final pageRes = await _httpClient
+            .get(Uri.parse(targetUrl), headers: headers)
+            .timeout(const Duration(seconds: 7));
         if (pageRes.statusCode == 200) {
           final body = pageRes.body;
           final reg = RegExp(regexPattern, caseSensitive: false);
@@ -1588,7 +1644,9 @@ class PluginService {
       final endpoint = cfg['streamEndpoint']?.toString();
       if (endpoint != null && endpoint.isNotEmpty) {
         final resolvedUrl = endpoint.replaceAll('{url}', Uri.encodeComponent(targetUrl));
-        final res = await http.get(Uri.parse(resolvedUrl)).timeout(const Duration(seconds: 6));
+        final res = await _httpClient
+            .get(Uri.parse(resolvedUrl))
+            .timeout(const Duration(seconds: 6));
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body);
           if (data is Map) {
@@ -1644,7 +1702,9 @@ class PluginService {
 
       for (final pUrl in playlistUrls) {
         try {
-          final res = await http.get(Uri.parse(pUrl)).timeout(const Duration(seconds: 8));
+          final res = await _httpClient
+              .get(Uri.parse(pUrl))
+              .timeout(const Duration(seconds: 8));
           if (res.statusCode == 200 && res.body.contains('#EXTINF')) {
             final parsed = _parseM3u(res.body, plugin);
             items.addAll(parsed);
@@ -1763,7 +1823,9 @@ class PluginService {
     if (plugin.id == 'org.community.archiveorg') {
       try {
         final url = 'https://archive.org/advancedsearch.php?q=mediatype%3Amovies&fl%5B%5D=identifier,title,description,downloads&sort%5B%5D=downloads+desc&rows=30&page=$page&output=json';
-        final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 8));
+        final res = await _httpClient
+            .get(Uri.parse(url))
+            .timeout(const Duration(seconds: 8));
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body);
           final docs = data['response']?['docs'] as List? ?? [];
@@ -2081,7 +2143,9 @@ class PluginService {
           headers.addAll(Map<String, String>.from(cfg['headers']));
         }
 
-        final res = await http.get(Uri.parse(finalUrl), headers: headers).timeout(const Duration(seconds: 8));
+        final res = await _httpClient
+            .get(Uri.parse(finalUrl), headers: headers)
+            .timeout(const Duration(seconds: 8));
         if (res.statusCode == 200) {
           final bodyText = res.body.trim();
           if (bodyText.startsWith('{') || bodyText.startsWith('[')) {
@@ -2261,7 +2325,9 @@ class PluginService {
     if (plugin.id == 'org.community.archiveorg') {
       try {
         final url = 'https://archive.org/advancedsearch.php?q=mediatype%3Amovies+AND+${Uri.encodeComponent(cleanQ)}&fl%5B%5D=identifier,title,description,downloads&sort%5B%5D=downloads+desc&rows=30&page=$page&output=json';
-        final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 8));
+        final res = await _httpClient
+            .get(Uri.parse(url))
+            .timeout(const Duration(seconds: 8));
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body);
           final docs = data['response']?['docs'] as List? ?? [];
@@ -2553,7 +2619,9 @@ class PluginService {
           headers.addAll(Map<String, String>.from(cfg['headers']));
         }
 
-        final res = await http.get(Uri.parse(finalUrl), headers: headers).timeout(const Duration(seconds: 8));
+        final res = await _httpClient
+            .get(Uri.parse(finalUrl), headers: headers)
+            .timeout(const Duration(seconds: 8));
         if (res.statusCode == 200) {
           final bodyText = res.body.trim();
           if (bodyText.startsWith('{') || bodyText.startsWith('[')) {

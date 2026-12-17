@@ -65,7 +65,9 @@ class _AlbumCardState extends State<AlbumCard> {
   static const double _hCardWidth = 160.0;
   static const double _hCardHeight = 220.0;
 
-  static const double _radius = 16.0;
+  double get _cardRadius => (widget.isGrid || widget.compactLibrary)
+      ? 14.0
+      : (widget.isHorizontal ? 18.0 : 16.0);
 
   String _fetchedCover = '';
   bool _isFetching = false;
@@ -122,9 +124,15 @@ class _AlbumCardState extends State<AlbumCard> {
                 _fetchedCover = foundThumb;
               });
             }
-            // Persist resolved cover to Cloudflare DB so subsequent loads are instant
-            final updatedAlbum = widget.album.copyWith(coverUrl: foundThumb);
-            CloudflareDbService.instance.updateAlbum(updatedAlbum);
+            // Only persist resolved cover to Cloudflare DB if current user owns the album
+            final currentUserId =
+                mounted ? context.read<AuthProvider>().userModel.uid : '';
+            final isOwner =
+                currentUserId.isNotEmpty && widget.album.userId == currentUserId;
+            if (isOwner) {
+              final updatedAlbum = widget.album.copyWith(coverUrl: foundThumb);
+              CloudflareDbService.instance.updateAlbum(updatedAlbum);
+            }
             break;
           }
         }
@@ -152,9 +160,8 @@ class _AlbumCardState extends State<AlbumCard> {
       effectiveCover = DomainResolverService.buildHotPicFullUrl(effectiveCover);
     }
 
-    final counts = AlbumModel.calculateCounts(
+    final counts = albumProvider.getAlbumCounts(
       widget.album,
-      albumProvider.getSubAlbums,
       allLinks,
     );
     final int videoCount = counts.videoCount;
@@ -202,7 +209,7 @@ class _AlbumCardState extends State<AlbumCard> {
           curve: Curves.easeOutCubic,
           child: AnimatedPressable(
             scaleFactor: 0.96,
-            borderRadius: BorderRadius.circular(_radius),
+            borderRadius: BorderRadius.circular(_cardRadius),
             onTap: () => AppRouter.push(
               context,
               AlbumDetailScreen(album: widget.album),
@@ -238,6 +245,7 @@ class _AlbumCardState extends State<AlbumCard> {
       if (!isOwner && widget.album.userName.isNotEmpty) widget.album.userName,
     ];
 
+    final isDark = !theme.isLightTheme;
     return Container(
       decoration: BoxDecoration(
         color: theme.cardBgColor,
@@ -248,9 +256,9 @@ class _AlbumCardState extends State<AlbumCard> {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.22),
+            color: Colors.black.withValues(alpha: isDark ? 0.20 : 0.07),
             blurRadius: 8,
-            offset: const Offset(0, 3),
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -324,12 +332,13 @@ class _AlbumCardState extends State<AlbumCard> {
               children: [
                 Text(
                   widget.album.title.replaceAll('[18+]', '').trim(),
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: AppColors.textPrimary,
                     fontWeight: FontWeight.w700,
                     fontSize: 13,
+                    height: 1.25,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -364,15 +373,15 @@ class _AlbumCardState extends State<AlbumCard> {
           child: Container(
             decoration: BoxDecoration(
               color: AppColors.surfaceLight,
-              borderRadius: BorderRadius.circular(_radius),
+              borderRadius: BorderRadius.circular(_cardRadius),
               border: Border.all(
                 color: AppColors.primaryLight.withValues(alpha: 0.35),
                 width: 1,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.3),
-                  blurRadius: 8,
+                  color: Colors.black.withValues(alpha: 0.20),
+                  blurRadius: 6,
                 ),
               ],
             ),
@@ -427,10 +436,11 @@ class _AlbumCardState extends State<AlbumCard> {
   Widget _buildGridCard(
       BuildContext context, String currentUserId, bool isOwner, bool isBookmarked, String cover, int videoCount, int photoCount, int folderCount, bool hasDemo) {
     final theme = context.watch<ThemeProvider>();
+    final isDark = !theme.isLightTheme;
     return Container(
       decoration: BoxDecoration(
         color: theme.cardBgColor,
-        borderRadius: BorderRadius.circular(_radius),
+        borderRadius: BorderRadius.circular(_cardRadius),
         border: Border.all(
           color: widget.album.isPaid
               ? Colors.amber.withValues(alpha: 0.6)
@@ -439,20 +449,14 @@ class _AlbumCardState extends State<AlbumCard> {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.white.withValues(alpha: 0.15),
-            blurRadius: 10,
-            spreadRadius: 0.5,
+            color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.08),
+            blurRadius: 8,
             offset: const Offset(0, 2),
-          ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.3),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(_radius - 0.5),
+        borderRadius: BorderRadius.circular(_cardRadius - 0.5),
         clipBehavior: Clip.antiAlias,
         child: Stack(
           fit: StackFit.expand,
@@ -477,94 +481,110 @@ class _AlbumCardState extends State<AlbumCard> {
               ),
             ),
 
-            // ── Price Tag & 18+ Badge & Admin Pinned Badge (Top Left) ───────────────────
+            // ── Top Badges & Action Buttons (Single Flex Row avoids overlap) ──
             Positioned(
               top: 5,
               left: 6,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _albumFolderBadge(compact: true),
-                  const SizedBox(width: 4),
-                  _priceBadge(context, compact: true),
-                  if (widget.album.description.contains('[18+]') || widget.album.title.contains('[18+]')) ...[
-                    const SizedBox(width: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2.5),
-                      decoration: BoxDecoration(
-                        color: Colors.redAccent.shade700,
-                        borderRadius: BorderRadius.circular(6),
-                        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 4)],
-                      ),
-                      child: const Text(
-                        "18+",
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 9,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
-                  ],
-                  if (widget.isPublicPinned && widget.showPublicPinOption) ...[
-                    const SizedBox(width: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(colors: [Color(0xFFFFD700), Color(0xFFFF8C00)]),
-                        borderRadius: BorderRadius.circular(6),
-                        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 4)],
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.push_pin_rounded, color: Colors.black, size: 10),
-                          SizedBox(width: 2),
-                          Text(
-                            "PINNED",
-                            style: TextStyle(color: Colors.black, fontSize: 9, fontWeight: FontWeight.w900),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-
-            // ── Top Right Buttons (Demo, Bookmark, Manage, Admin Pin) ──
-            Positioned(
-              top: 5,
               right: 6,
               child: Row(
-                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (widget.showPublicPinOption && widget.onTogglePublicPin != null) ...[
-                    GestureDetector(
-                      onTap: widget.onTogglePublicPin,
-                      child: Container(
-                        padding: const EdgeInsets.all(5),
-                        decoration: BoxDecoration(
-                          color: widget.isPublicPinned ? Colors.amber : Colors.black.withValues(alpha: 0.6),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.amber),
-                        ),
-                        child: Icon(
-                          widget.isPublicPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                          color: widget.isPublicPinned ? Colors.black : Colors.amber,
-                          size: 13,
-                        ),
-                      ),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        _albumFolderBadge(compact: true),
+                        _priceBadge(context, compact: true),
+                        if (widget.album.description.contains('[18+]') ||
+                            widget.album.title.contains('[18+]'))
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 2.5),
+                            decoration: BoxDecoration(
+                              color: Colors.redAccent.shade700,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              "18+",
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        if (widget.isPublicPinned && widget.showPublicPinOption)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2.5),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(colors: [
+                                Color(0xFFFFD700),
+                                Color(0xFFFF8C00)
+                              ]),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.push_pin_rounded,
+                                    color: Colors.black, size: 10),
+                                SizedBox(width: 2),
+                                Text(
+                                  "PINNED",
+                                  style: TextStyle(
+                                      color: Colors.black,
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w900),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
-                    const SizedBox(width: 4),
-                  ],
-                  if (hasDemo) ...[
-                    _demoBadge(compact: true),
-                    const SizedBox(width: 4),
-                  ],
-                  _buildBookmarkButton(context, currentUserId, isBookmarked, compact: true),
+                  ),
                   const SizedBox(width: 4),
-                  _buildManageButton(context, currentUserId, compact: true),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.showPublicPinOption &&
+                          widget.onTogglePublicPin != null) ...[
+                        GestureDetector(
+                          onTap: widget.onTogglePublicPin,
+                          child: Container(
+                            padding: const EdgeInsets.all(5),
+                            decoration: BoxDecoration(
+                              color: widget.isPublicPinned
+                                  ? Colors.amber
+                                  : Colors.black.withValues(alpha: 0.6),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.amber),
+                            ),
+                            child: Icon(
+                              widget.isPublicPinned
+                                  ? Icons.push_pin_rounded
+                                  : Icons.push_pin_outlined,
+                              color: widget.isPublicPinned
+                                  ? Colors.black
+                                  : Colors.amber,
+                              size: 13,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      if (hasDemo) ...[
+                        _demoBadge(compact: true),
+                        const SizedBox(width: 4),
+                      ],
+                      _buildBookmarkButton(context, currentUserId, isBookmarked,
+                          compact: true),
+                      const SizedBox(width: 4),
+                      _buildManageButton(context, currentUserId, compact: true),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -582,7 +602,7 @@ class _AlbumCardState extends State<AlbumCard> {
                   const SizedBox(height: 5),
                   Text(
                     widget.album.title.replaceAll('[18+]', '').trim(),
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
@@ -666,13 +686,14 @@ class _AlbumCardState extends State<AlbumCard> {
   Widget _buildHorizontalCard(
       BuildContext context, String currentUserId, bool isOwner, bool isBookmarked, String cover, int videoCount, int photoCount, int folderCount, bool hasDemo) {
     final theme = context.watch<ThemeProvider>();
+    final isDark = !theme.isLightTheme;
     return Container(
       width: _hCardWidth,
       height: _hCardHeight,
       margin: const EdgeInsets.only(right: 12),
       decoration: BoxDecoration(
         color: theme.cardBgColor,
-        borderRadius: BorderRadius.circular(_radius),
+        borderRadius: BorderRadius.circular(_cardRadius),
         border: Border.all(
           color: widget.album.isPaid
               ? Colors.amber.withValues(alpha: 0.65)
@@ -681,20 +702,14 @@ class _AlbumCardState extends State<AlbumCard> {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.white.withValues(alpha: 0.15),
-            blurRadius: 10,
-            spreadRadius: 0.5,
+            color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.09),
+            blurRadius: 8,
             offset: const Offset(0, 2),
-          ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.4),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(_radius - 0.5),
+        borderRadius: BorderRadius.circular(_cardRadius - 0.5),
         clipBehavior: Clip.antiAlias,
         child: Stack(
           fit: StackFit.expand,
@@ -719,35 +734,39 @@ class _AlbumCardState extends State<AlbumCard> {
               ),
             ),
 
-            // ── Top Badges ────────────────────────────────
-            // Price badge – top left
+            // ── Top Badges & Action Buttons ────────────────
             Positioned(
               top: 4,
               left: 5,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _albumFolderBadge(compact: true),
-                  const SizedBox(width: 4),
-                  _priceBadge(context, compact: true),
-                ],
-              ),
-            ),
-
-            // Top Right Action Buttons (Demo, Bookmark, Manage 3-Dots)
-            Positioned(
-              top: 4,
               right: 5,
               child: Row(
-                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (hasDemo) ...[
-                    _demoBadge(compact: true),
-                    const SizedBox(width: 4),
-                  ],
-                  _buildBookmarkButton(context, currentUserId, isBookmarked, compact: true),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        _albumFolderBadge(compact: true),
+                        _priceBadge(context, compact: true),
+                      ],
+                    ),
+                  ),
                   const SizedBox(width: 4),
-                  _buildManageButton(context, currentUserId, compact: true),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (hasDemo) ...[
+                        _demoBadge(compact: true),
+                        const SizedBox(width: 4),
+                      ],
+                      _buildBookmarkButton(context, currentUserId, isBookmarked,
+                          compact: true),
+                      const SizedBox(width: 4),
+                      _buildManageButton(context, currentUserId, compact: true),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -765,7 +784,7 @@ class _AlbumCardState extends State<AlbumCard> {
                   const SizedBox(height: 5),
                   Text(
                     widget.album.title,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
@@ -861,7 +880,7 @@ class _AlbumCardState extends State<AlbumCard> {
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: AppColors.cardBg,
-        borderRadius: BorderRadius.circular(_radius),
+        borderRadius: BorderRadius.circular(_cardRadius),
         border: Border.all(
           color: widget.album.isPaid
               ? Colors.amber.withValues(alpha: 0.55)
@@ -870,20 +889,16 @@ class _AlbumCardState extends State<AlbumCard> {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.white.withValues(alpha: 0.15),
+            color: Colors.black.withValues(
+              alpha: ThemeProvider.isCurrentLight ? 0.08 : 0.24,
+            ),
             blurRadius: 10,
-            spreadRadius: 0.5,
-            offset: const Offset(0, 2),
-          ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
-            blurRadius: 12,
-            offset: const Offset(0, 5),
+            offset: const Offset(0, 3),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(_radius - 0.5),
+        borderRadius: BorderRadius.circular(_cardRadius - 0.5),
         clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1033,12 +1048,13 @@ class _AlbumCardState extends State<AlbumCard> {
                       children: [
                         Text(
                           widget.album.title,
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: AppColors.textPrimary,
                             fontWeight: FontWeight.bold,
                             fontSize: 15,
+                            height: 1.25,
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -1161,32 +1177,39 @@ class _AlbumCardState extends State<AlbumCard> {
       );
     }
 
-    return Container(
-      padding: EdgeInsets.symmetric(
-          horizontal: compact ? 7 : 9, vertical: compact ? 3 : 4),
-      decoration: BoxDecoration(
-        color: badgeColor,
-        borderRadius: BorderRadius.circular(7),
-        boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            badgeIcon,
-            color: textColor,
-            size: compact ? 10 : 12,
-          ),
-          const SizedBox(width: 3),
-          Text(
-            badgeText,
-            style: TextStyle(
+    return Flexible(
+      fit: FlexFit.loose,
+      child: Container(
+        padding: EdgeInsets.symmetric(
+            horizontal: compact ? 7 : 9, vertical: compact ? 3 : 4),
+        decoration: BoxDecoration(
+          color: badgeColor,
+          borderRadius: BorderRadius.circular(7),
+          boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              badgeIcon,
               color: textColor,
-              fontSize: compact ? 9 : 10,
-              fontWeight: FontWeight.bold,
+              size: compact ? 10 : 12,
             ),
-          ),
-        ],
+            const SizedBox(width: 3),
+            Flexible(
+              child: Text(
+                badgeText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: compact ? 9 : 10,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1225,22 +1248,17 @@ class _AlbumCardState extends State<AlbumCard> {
     required int folderCount,
     bool large = false,
   }) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
       children: [
-        if (videoCount > 0) ...[
+        if (videoCount > 0)
           Container(
             padding: EdgeInsets.symmetric(horizontal: large ? 8 : 6, vertical: large ? 3.5 : 2.5),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.82),
               borderRadius: BorderRadius.circular(6),
               border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.4), width: 0.8),
-              boxShadow: const [
-                BoxShadow(
-                  color: Colors.black38,
-                  blurRadius: 4,
-                ),
-              ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -1254,21 +1272,13 @@ class _AlbumCardState extends State<AlbumCard> {
               ],
             ),
           ),
-          if (photoCount > 0 || folderCount > 0) const SizedBox(width: 4),
-        ],
-        if (photoCount > 0) ...[
+        if (photoCount > 0)
           Container(
             padding: EdgeInsets.symmetric(horizontal: large ? 8 : 6, vertical: large ? 3.5 : 2.5),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.82),
               borderRadius: BorderRadius.circular(6),
               border: Border.all(color: AppColors.success.withValues(alpha: 0.4), width: 0.8),
-              boxShadow: const [
-                BoxShadow(
-                  color: Colors.black38,
-                  blurRadius: 4,
-                ),
-              ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -1282,21 +1292,13 @@ class _AlbumCardState extends State<AlbumCard> {
               ],
             ),
           ),
-          if (folderCount > 0) const SizedBox(width: 4),
-        ],
-        if (folderCount > 0) ...[
+        if (folderCount > 0)
           Container(
             padding: EdgeInsets.symmetric(horizontal: large ? 8 : 6, vertical: large ? 3.5 : 2.5),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.82),
               borderRadius: BorderRadius.circular(6),
               border: Border.all(color: Colors.amber.withValues(alpha: 0.4), width: 0.8),
-              boxShadow: const [
-                BoxShadow(
-                  color: Colors.black38,
-                  blurRadius: 4,
-                ),
-              ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -1310,8 +1312,7 @@ class _AlbumCardState extends State<AlbumCard> {
               ],
             ),
           ),
-        ],
-        if (videoCount == 0 && photoCount == 0 && folderCount == 0) ...[
+        if (videoCount == 0 && photoCount == 0 && folderCount == 0)
           Container(
             padding: EdgeInsets.symmetric(horizontal: large ? 8 : 6, vertical: large ? 3.5 : 2.5),
             decoration: BoxDecoration(
@@ -1331,7 +1332,6 @@ class _AlbumCardState extends State<AlbumCard> {
               ],
             ),
           ),
-        ],
       ],
     );
   }
@@ -1592,9 +1592,10 @@ class _AlbumCardState extends State<AlbumCard> {
 
     return FastNetworkImage(
       imageUrl: cover,
-      fit: BoxFit.contain,
-      showFullWithBlur: true,
-      memCacheWidth: 600,
+      fit: BoxFit.cover,
+      showFullWithBlur: false,
+      enhanceQuality: false,
+      memCacheWidth: 480,
     );
   }
 

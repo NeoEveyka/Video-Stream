@@ -92,6 +92,7 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
     if (refresh) {
       _currentPage = 1;
     }
+    if (!mounted) return;
     setState(() => _isLoading = true);
 
     try {
@@ -110,17 +111,20 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
         );
       }
 
+      if (!mounted) return;
       setState(() {
         _items = results;
         _isLoading = false;
       });
     } catch (e) {
       debugPrint("Error fetching catalog: $e");
+      if (!mounted) return;
       setState(() => _isLoading = false);
     }
   }
 
   Future<void> _loadMore() async {
+    if (!mounted) return;
     setState(() => _isLoadingMore = true);
     _currentPage++;
 
@@ -140,12 +144,14 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
         );
       }
 
+      if (!mounted) return;
       setState(() {
         _items.addAll(results);
         _isLoadingMore = false;
       });
     } catch (e) {
       debugPrint("Error loading more items: $e");
+      if (!mounted) return;
       setState(() => _isLoadingMore = false);
     }
   }

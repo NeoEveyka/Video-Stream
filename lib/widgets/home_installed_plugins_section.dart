@@ -60,7 +60,7 @@ class HomeInstalledPluginsSection extends StatelessWidget {
 
               // ── 2. Horizontal Plugins & Extensions Carousel ───────────────
               SizedBox(
-                height: MediaQuery.of(context).size.width < 600 ? 192 : 215,
+                height: MediaQuery.sizeOf(context).width < 600 ? 208 : 216,
                 child: ListView.separated(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   scrollDirection: Axis.horizontal,
@@ -259,18 +259,22 @@ class HomeInstalledPluginsSection extends StatelessWidget {
                   const SizedBox(width: 5),
                   Text(
                     "$installedCount Active",
-                    style: const TextStyle(
-                      color: Color(0xFF047857),
+                    style: TextStyle(
+                      color: isDark
+                          ? const Color(0xFF34D399)
+                          : const Color(0xFF047857),
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.2,
                     ),
                   ),
                   const SizedBox(width: 3),
-                  const Icon(
+                  Icon(
                     Icons.chevron_right_rounded,
                     size: 16,
-                    color: Color(0xFF047857),
+                    color: isDark
+                        ? const Color(0xFF34D399)
+                        : const Color(0xFF047857),
                   ),
                 ],
               ),
@@ -419,7 +423,7 @@ class HomeInstalledPluginsSection extends StatelessWidget {
       builder: (ctx) {
         return Container(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF141824) : Colors.white,
+            color: theme.cardBgColor,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             border: Border.all(
               color: info.accentColor.withValues(alpha: 0.25),
@@ -659,7 +663,7 @@ class _InstalledPluginCard extends StatelessWidget {
       onTap: onTap,
       child: Container(
         width: 285,
-        height: 204,
+        height: double.infinity,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(24),
           border: Border.all(
@@ -668,17 +672,10 @@ class _InstalledPluginCard extends StatelessWidget {
           ),
           boxShadow: [
             BoxShadow(
-              color: info.accentColor.withValues(alpha: isDark ? 0.22 : 0.16),
-              blurRadius: 16,
-              spreadRadius: 0,
-              offset: const Offset(0, 4),
+              color: info.accentColor.withValues(alpha: isDark ? 0.18 : 0.12),
+              blurRadius: 12,
+              offset: const Offset(0, 3),
             ),
-            if (!isDark)
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
           ],
         ),
         child: ClipRRect(
@@ -915,13 +912,19 @@ class _InstalledPluginCard extends StatelessWidget {
                   child: Container(
                     decoration: BoxDecoration(
                       gradient: isDark
-                          ? const LinearGradient(
-                              colors: [Color(0xFF1E2436), Color(0xFF131722)],
+                          ? LinearGradient(
+                              colors: [
+                                theme.cardBgColor,
+                                theme.surfaceColor,
+                              ],
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                             )
-                          : const LinearGradient(
-                              colors: [Colors.white, Color(0xFFF8FAFC)],
+                          : LinearGradient(
+                              colors: [
+                                theme.cardBgColor,
+                                theme.secondaryBackgroundColor,
+                              ],
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                             ),
@@ -934,29 +937,33 @@ class _InstalledPluginCard extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                           children: [
-                            _buildFeatureItem(
-                              info.features[0],
-                              isDark,
+                            Flexible(
+                              child: _buildFeatureItem(
+                                info.features[0],
+                                theme,
+                              ),
                             ),
                             Container(
                               width: 1,
                               height: 12,
-                              color: (isDark ? Colors.white : Colors.black)
-                                  .withValues(alpha: 0.12),
+                              color: theme.glassBorderColor,
                             ),
-                            _buildFeatureItem(
-                              info.features[1],
-                              isDark,
+                            Flexible(
+                              child: _buildFeatureItem(
+                                info.features[1],
+                                theme,
+                              ),
                             ),
                             Container(
                               width: 1,
                               height: 12,
-                              color: (isDark ? Colors.white : Colors.black)
-                                  .withValues(alpha: 0.12),
+                              color: theme.glassBorderColor,
                             ),
-                            _buildFeatureItem(
-                              info.features[2],
-                              isDark,
+                            Flexible(
+                              child: _buildFeatureItem(
+                                info.features[2],
+                                theme,
+                              ),
                             ),
                           ],
                         ),
@@ -1020,14 +1027,10 @@ class _InstalledPluginCard extends StatelessWidget {
                                 width: 38,
                                 height: 38,
                                 decoration: BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF242A3D)
-                                      : const Color(0xFFF1F5F9),
+                                  color: theme.secondaryBackgroundColor,
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
-                                    color: isDark
-                                        ? const Color(0xFF38435C)
-                                        : const Color(0xFFE2E8F0),
+                                    color: theme.glassBorderColor,
                                     width: 1,
                                   ),
                                 ),
@@ -1035,9 +1038,7 @@ class _InstalledPluginCard extends StatelessWidget {
                                   child: Icon(
                                     Icons.settings_outlined,
                                     size: 18,
-                                    color: isDark
-                                        ? Colors.white70
-                                        : const Color(0xFF334155),
+                                    color: theme.textPrimaryColor,
                                   ),
                                 ),
                               ),
@@ -1056,7 +1057,7 @@ class _InstalledPluginCard extends StatelessWidget {
     );
   }
 
-  Widget _buildFeatureItem(_PluginFeature feature, bool isDark) {
+  Widget _buildFeatureItem(_PluginFeature feature, ThemeProvider theme) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1066,12 +1067,16 @@ class _InstalledPluginCard extends StatelessWidget {
           color: feature.color,
         ),
         const SizedBox(width: 4),
-        Text(
-          feature.label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: isDark ? Colors.white : const Color(0xFF1E293B),
+        Flexible(
+          child: Text(
+            feature.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: theme.textPrimaryColor,
+            ),
           ),
         ),
       ],
@@ -1660,7 +1665,7 @@ class _ExploreMoreHubCard extends StatelessWidget {
       onTap: onTap,
       child: Container(
         width: 285,
-        height: 204,
+        height: double.infinity,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(24),
           border: Border.all(
@@ -1669,10 +1674,9 @@ class _ExploreMoreHubCard extends StatelessWidget {
           ),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF6366F1).withValues(alpha: isDark ? 0.22 : 0.16),
-              blurRadius: 16,
-              spreadRadius: 0,
-              offset: const Offset(0, 4),
+              color: const Color(0xFF6366F1).withValues(alpha: isDark ? 0.18 : 0.12),
+              blurRadius: 12,
+              offset: const Offset(0, 3),
             ),
           ],
         ),
@@ -1830,13 +1834,19 @@ class _ExploreMoreHubCard extends StatelessWidget {
                   child: Container(
                     decoration: BoxDecoration(
                       gradient: isDark
-                          ? const LinearGradient(
-                              colors: [Color(0xFF1E2436), Color(0xFF131722)],
+                          ? LinearGradient(
+                              colors: [
+                                theme.cardBgColor,
+                                theme.surfaceColor,
+                              ],
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                             )
-                          : const LinearGradient(
-                              colors: [Colors.white, Color(0xFFF8FAFC)],
+                          : LinearGradient(
+                              colors: [
+                                theme.cardBgColor,
+                                theme.secondaryBackgroundColor,
+                              ],
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                             ),
@@ -1849,71 +1859,90 @@ class _ExploreMoreHubCard extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                           children: [
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.bolt_rounded,
-                                  size: 12.5,
-                                  color: Color(0xFF6366F1),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  "Fast Setup",
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: isDark ? Colors.white : const Color(0xFF1E293B),
+                            Flexible(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.bolt_rounded,
+                                    size: 12.5,
+                                    color: Color(0xFF6366F1),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      "Fast Setup",
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: theme.textPrimaryColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                             Container(
                               width: 1,
                               height: 12,
-                              color: (isDark ? Colors.white : Colors.black)
-                                  .withValues(alpha: 0.12),
+                              color: theme.glassBorderColor,
                             ),
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.verified_user_rounded,
-                                  size: 12.5,
-                                  color: Color(0xFF10B981),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  "100% Free",
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: isDark ? Colors.white : const Color(0xFF1E293B),
+                            Flexible(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.verified_user_rounded,
+                                    size: 12.5,
+                                    color: Color(0xFF10B981),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      "100% Free",
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: theme.textPrimaryColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                             Container(
                               width: 1,
                               height: 12,
-                              color: (isDark ? Colors.white : Colors.black)
-                                  .withValues(alpha: 0.12),
+                              color: theme.glassBorderColor,
                             ),
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.star_rounded,
-                                  size: 12.5,
-                                  color: Color(0xFF8B5CF6),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  "Verified",
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: isDark ? Colors.white : const Color(0xFF1E293B),
+                            Flexible(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.star_rounded,
+                                    size: 12.5,
+                                    color: Color(0xFF8B5CF6),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      "Verified",
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: theme.textPrimaryColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),

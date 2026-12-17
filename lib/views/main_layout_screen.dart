@@ -708,7 +708,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                         decoration: BoxDecoration(
                           color: const Color(0xFFEF4444),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFF0F172A), width: 1),
+                          border: Border.all(color: AppColors.surface, width: 1),
                         ),
                         constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
                         alignment: Alignment.center,
@@ -734,7 +734,9 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: isSelected
-                          ? (ThemeProvider.isCurrentLight ? activeColor : Colors.white)
+                          ? (ThemeProvider.isCurrentLight
+                              ? activeColor
+                              : AppColors.textPrimary)
                           : AppColors.textSecondary,
                       fontSize: 13,
                       fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
@@ -1060,21 +1062,15 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
       margin: const EdgeInsets.symmetric(horizontal: 16),
       height: 60,
       decoration: BoxDecoration(
-        color: theme.isLightTheme
-            ? Colors.white.withValues(alpha: 0.90)
-            : const Color(0xFF0F172A).withValues(alpha: 0.86),
+        color: AppColors.navBarBg,
         borderRadius: BorderRadius.circular(34),
         border: Border.all(
-          color: theme.isLightTheme
-              ? const Color(0xFFE2E8F0)
-              : Colors.white.withValues(alpha: 0.14),
+          color: AppColors.glassBorder,
           width: 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: theme.isLightTheme
-                ? Colors.black.withValues(alpha: 0.08)
-                : Colors.black.withValues(alpha: 0.45),
+            color: AppColors.shadowColor,
             blurRadius: 22,
             spreadRadius: 0,
             offset: const Offset(0, 6),
@@ -1221,9 +1217,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                         color: const Color(0xFFEF4444),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
-                          color: theme.isLightTheme
-                              ? Colors.white
-                              : const Color(0xFF0F172A),
+                          color: AppColors.surface,
                           width: 1.2,
                         ),
                       ),

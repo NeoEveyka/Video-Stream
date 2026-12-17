@@ -36,9 +36,11 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
   bool _isLoadingDetails = true;
   bool _isLoadingEpisodes = false;
   bool _isOverviewExpanded = false;
+  String? _episodesError;
 
   int _selectedSeason = 1;
   int _selectedServer = FrameXTVStreamExtractor.defaultServer.id;
+  int _episodeLoadSeq = 0;
   List<FrameXTVEpisode> _episodes = [];
   int _visibleEpisodesCount = 15;
   static const int _episodesBatchSize = 15;
@@ -63,19 +65,19 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
   }
 
   Future<void> _fetchDetails() async {
-    final details = await FrameXTVService.instance.fetchItemDetails(
-      id: _item.id,
-      mediaType: _item.mediaType,
-    );
+    try {
+      final details = await FrameXTVService.instance.fetchItemDetails(
+        id: _item.id,
+        mediaType: _item.mediaType,
+      );
 
-    if (mounted) {
+      if (!mounted) return;
       setState(() {
         if (details != null) {
           _item = details;
           if (details.cast.isNotEmpty) _cast = details.cast;
           if (details.recommendations.isNotEmpty) _recommendations = details.recommendations;
         }
-        _isLoadingDetails = false;
       });
 
       // Fallback for cast if empty
@@ -84,6 +86,8 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
           if (mounted && c.isNotEmpty) {
             setState(() => _cast = c);
           }
+        }).catchError((Object e) {
+          debugPrint("Error fetching FrameXTV cast: $e");
         });
       }
 
@@ -93,6 +97,8 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
           if (mounted && r.isNotEmpty) {
             setState(() => _recommendations = r);
           }
+        }).catchError((Object e) {
+          debugPrint("Error fetching FrameXTV recommendations: $e");
         });
       }
 
@@ -106,25 +112,48 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
         }
         _fetchEpisodes(_selectedSeason);
       }
+    } catch (e) {
+      debugPrint("Error fetching FrameXTV item details: $e");
+      if (mounted && _item.isTv && _episodes.isEmpty && !_isLoadingEpisodes) {
+        _fetchEpisodes(_selectedSeason);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingDetails = false);
+      }
     }
   }
 
   Future<void> _fetchEpisodes(int season) async {
+    final seq = ++_episodeLoadSeq;
     setState(() {
       _isLoadingEpisodes = true;
+      _episodesError = null;
       _visibleEpisodesCount = _episodesBatchSize;
     });
-    final eps = await FrameXTVService.instance.fetchSeasonEpisodes(
-      tvId: _item.id,
-      seasonNumber: season,
-    );
+    try {
+      final eps = await FrameXTVService.instance.fetchSeasonEpisodes(
+        tvId: _item.id,
+        seasonNumber: season,
+      );
 
-    if (mounted) {
+      if (!mounted || seq != _episodeLoadSeq) return;
       setState(() {
         _episodes = eps;
-        _isLoadingEpisodes = false;
+        _episodesError = null;
         _visibleEpisodesCount = _episodesBatchSize;
       });
+    } catch (e) {
+      debugPrint("Error fetching episodes for Season $season: $e");
+      if (!mounted || seq != _episodeLoadSeq) return;
+      setState(() {
+        _episodes = [];
+        _episodesError = "Failed to load Season $season episodes.";
+      });
+    } finally {
+      if (mounted && seq == _episodeLoadSeq) {
+        setState(() => _isLoadingEpisodes = false);
+      }
     }
   }
 
@@ -250,7 +279,7 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: Colors.white24,
+                      color: Theme.of(ctx).colorScheme.onSurface.withValues(alpha: 0.24),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -286,7 +315,7 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
                         title: Text(
                           s.name,
                           style: TextStyle(
-                            color: isAvailable ? AppColors.textPrimary : Colors.white38,
+                            color: isAvailable ? AppColors.textPrimary : AppColors.textMuted,
                             fontWeight: FontWeight.w600,
                             fontSize: 13,
                           ),
@@ -294,7 +323,9 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
                         subtitle: Text(
                           s.badge,
                           style: TextStyle(
-                            color: isAvailable ? const Color(0xFF818CF8) : Colors.white24,
+                            color: isAvailable
+                                ? const Color(0xFF6366F1)
+                                : AppColors.textMuted.withValues(alpha: 0.7),
                             fontSize: 10,
                           ),
                         ),
@@ -484,7 +515,7 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
                         borderRadius: BorderRadius.circular(14),
                         child: Container(
                           decoration: BoxDecoration(
-                            border: Border.all(color: Colors.white12),
+                            border: Border.all(color: AppColors.glassBorder),
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: CachedNetworkImage(
@@ -577,7 +608,7 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Icon(Icons.schedule_rounded, color: Colors.white54, size: 13),
+                                      Icon(Icons.schedule_rounded, color: AppColors.textMuted, size: 13),
                                       const SizedBox(width: 3),
                                       Text(
                                         _item.formattedRuntime,
@@ -681,14 +712,14 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
                         return Container(
                           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF161A24),
+                            color: const Color(0xFF6366F1).withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.35)),
                           ),
                           child: Text(
                             g,
-                            style: const TextStyle(
-                              color: Color(0xFF818CF8),
+                            style: TextStyle(
+                              color: AppColors.primary,
                               fontSize: 10.5,
                               fontWeight: FontWeight.w600,
                             ),
@@ -704,15 +735,28 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
                     width: double.infinity,
                     height: 50,
                     child: ElevatedButton.icon(
-                      onPressed: () => _playNativeStream(),
-                      icon: const Icon(Icons.play_circle_filled_rounded, size: 24),
-                      label: const Text(
-                        "Play",
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, letterSpacing: 0.3),
+                      onPressed: (_item.isTv && _isLoadingEpisodes)
+                          ? null
+                          : () => _playNativeStream(),
+                      icon: (_item.isTv && _isLoadingEpisodes)
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.play_circle_filled_rounded, size: 24),
+                      label: Text(
+                        (_item.isTv && _isLoadingEpisodes) ? "Loading Episodes..." : "Play",
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, letterSpacing: 0.3),
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,
+                        disabledBackgroundColor: AppColors.primary.withValues(alpha: 0.55),
+                        disabledForegroundColor: Colors.white70,
                         elevation: 4,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
@@ -853,7 +897,7 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
                                     height: 64,
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
-                                      border: Border.all(color: Colors.white12, width: 1.5),
+                                      border: Border.all(color: AppColors.glassBorder, width: 1.5),
                                     ),
                                     child: ClipOval(
                                       child: member.profileUrl.isNotEmpty
@@ -865,12 +909,12 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
                                               placeholder: (context, url) => Container(color: AppColors.surfaceLight),
                                               errorWidget: (context, url, error) => Container(
                                                 color: AppColors.surfaceLight,
-                                                child: const Icon(Icons.person_rounded, color: Colors.white38),
+                                                child: Icon(Icons.person_rounded, color: AppColors.textMuted),
                                               ),
                                             )
                                           : Container(
                                               color: AppColors.surfaceLight,
-                                              child: const Icon(Icons.person_rounded, color: Colors.white38),
+                                              child: Icon(Icons.person_rounded, color: AppColors.textMuted),
                                             ),
                                     ),
                                   ),
@@ -916,13 +960,20 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
                                 Container(
                                   width: 64,
                                   height: 64,
-                                  decoration: const BoxDecoration(
+                                  decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    color: Color(0xFF161A24),
+                                    color: AppColors.surfaceLight,
                                   ),
                                 ),
                                 const SizedBox(height: 8),
-                                Container(width: 60, height: 10, decoration: BoxDecoration(color: const Color(0xFF161A24), borderRadius: BorderRadius.circular(4))),
+                                Container(
+                                  width: 60,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceLight,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -931,9 +982,36 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
                     const SizedBox(height: 24),
                   ],
 
-                  // ── TV SHOWS: SEASONS & EPISODES BROWSER ───────────────────
+                  // ── TV SHOWS: SEASONS & EPISODES HEADER ────────────────────
+                  if (_item.isTv) _buildSeasonAndEpisodesHeader(),
+                ],
+              ),
+            ),
+          ),
+
+          // ── TV SHOWS: VIRTUALIZED EPISODES SLIVER LIST ───────────────────────
+          if (_item.isTv && !_isLoadingEpisodes && _episodesError == null && _episodes.isNotEmpty)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 18.0),
+              sliver: SliverList.separated(
+                itemCount: _episodes.length > _visibleEpisodesCount
+                    ? _visibleEpisodesCount
+                    : _episodes.length,
+                separatorBuilder: (context, index) => const SizedBox(height: 10),
+                itemBuilder: (context, idx) => _buildEpisodeCard(_episodes[idx]),
+              ),
+            ),
+
+          // ── TV PAGINATION & RECOMMENDATIONS ──────────────────────────────────
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   if (_item.isTv) ...[
-                    _buildSeasonAndEpisodesSection(),
+                    if (!_isLoadingEpisodes && _episodesError == null && _episodes.length > _episodesBatchSize)
+                      _buildEpisodesPaginationCard(),
                     const SizedBox(height: 24),
                   ],
 
@@ -1018,7 +1096,7 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
                                               width: 115,
                                               height: 162,
                                               color: AppColors.surfaceLight,
-                                              child: const Icon(Icons.movie_rounded, color: Colors.white24),
+                                              child: Icon(Icons.movie_rounded, color: AppColors.textMuted),
                                             ),
                                           ),
                                           // Rating overlay
@@ -1108,7 +1186,7 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
                           itemBuilder: (context, index) => Container(
                             width: 115,
                             decoration: BoxDecoration(
-                              color: const Color(0xFF161A24),
+                              color: AppColors.surfaceLight,
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
@@ -1127,8 +1205,8 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
   );
   }
 
-  /// Builds TV Show Seasons Tabs and Episode List
-  Widget _buildSeasonAndEpisodesSection() {
+  /// Builds TV Show Seasons Tabs and Episode Loading/Error/Empty Header
+  Widget _buildSeasonAndEpisodesHeader() {
     final seasons = _item.seasons.where((s) => s.seasonNumber > 0).toList();
 
     return Column(
@@ -1275,12 +1353,41 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
           const SizedBox(height: 14),
         ],
 
-        // Episodes List
+        // Episode Loading / Error / Empty States (virtualized list rendered in SliverList)
         if (_isLoadingEpisodes)
           const Center(
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: 30.0),
               child: CircularProgressIndicator(color: Color(0xFF6366F1), strokeWidth: 2.5),
+            ),
+          )
+        else if (_episodesError != null)
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceLight,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.glassBorder),
+            ),
+            child: Column(
+              children: [
+                Text(
+                  _episodesError!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  onPressed: () => _fetchEpisodes(_selectedSeason),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text("Retry", style: TextStyle(fontWeight: FontWeight.bold)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF6366F1),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ],
             ),
           )
         else if (_episodes.isEmpty)
@@ -1292,274 +1399,282 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
               border: Border.all(color: AppColors.glassBorder),
             ),
             child: Center(
-              child: Text(
-                "No episodes found for Season $_selectedSeason.",
-                style: TextStyle(color: AppColors.textMuted, fontSize: 13),
-              ),
-            ),
-          )
-        else
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _episodes.length > _visibleEpisodesCount
-                ? _visibleEpisodesCount
-                : _episodes.length,
-            separatorBuilder: (context, index) => const SizedBox(height: 10),
-            itemBuilder: (context, idx) {
-              final ep = _episodes[idx];
-              return InkWell(
-                onTap: () => _playNativeStream(
-                  season: _selectedSeason,
-                  episode: ep.episodeNumber,
-                  episodeTitle: ep.name,
-                ),
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.glassBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      // Episode Thumbnail with Play icon overlay
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            CachedNetworkImage(
-                              imageUrl: ep.stillUrl,
-                              width: 100,
-                              height: 62,
-                              fit: BoxFit.cover,
-                              memCacheWidth: 220,
-                              memCacheHeight: 140,
-                              filterQuality: FilterQuality.low,
-                              placeholder: (context, url) => Container(
-                                width: 100,
-                                height: 62,
-                                color: AppColors.surfaceLight,
-                              ),
-                              errorWidget: (context, url, error) => Container(
-                                width: 100,
-                                height: 62,
-                                color: AppColors.surfaceLight,
-                                child: const Icon(Icons.movie_rounded, color: Colors.white30),
-                              ),
-                            ),
-                            Container(
-                              width: 28,
-                              height: 28,
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.65),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 18),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-
-                      // Episode Details
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF6366F1).withValues(alpha: 0.2),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    "E${ep.episodeNumber}",
-                                    style: const TextStyle(
-                                      color: Color(0xFF818CF8),
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    ep.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: AppColors.textPrimary,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (ep.airDate != null && ep.airDate!.isNotEmpty) ...[
-                              const SizedBox(height: 3),
-                              Text(
-                                ep.airDate!,
-                                style: TextStyle(color: AppColors.textMuted, fontSize: 10.5),
-                              ),
-                            ],
-                            const SizedBox(height: 3),
-                            Text(
-                              ep.overview.isNotEmpty ? ep.overview : "Episode ${ep.episodeNumber}",
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-
-                      Container(
-                        padding: const EdgeInsets.all(7),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(Icons.play_arrow_rounded, color: AppColors.primary, size: 20),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-
-          // Episodes Pagination Control (Load More & Show All)
-          if (_episodes.length > _episodesBatchSize) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceLight.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.glassBorder),
-              ),
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        "Showing ${(_episodes.length > _visibleEpisodesCount ? _visibleEpisodesCount : _episodes.length)} of ${_episodes.length} episodes",
-                        style: TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        "${(((_episodes.length > _visibleEpisodesCount ? _visibleEpisodesCount : _episodes.length) / _episodes.length) * 100).toInt()}%",
-                        style: const TextStyle(
-                          color: Color(0xFF818CF8),
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
+                  Text(
+                    "No episodes found for Season $_selectedSeason.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 13),
                   ),
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(3),
-                    child: LinearProgressIndicator(
-                      value: (_episodes.length > _visibleEpisodesCount ? _visibleEpisodesCount : _episodes.length) / _episodes.length,
-                      minHeight: 4,
-                      backgroundColor: Colors.white10,
-                      valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF6366F1)),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      if (_visibleEpisodesCount < _episodes.length) ...[
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: () {
-                              HapticFeedback.lightImpact();
-                              setState(() {
-                                _visibleEpisodesCount = (_visibleEpisodesCount + _episodesBatchSize)
-                                    .clamp(0, _episodes.length);
-                              });
-                            },
-                            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
-                            label: Text(
-                              "Load More (+${(_episodes.length - _visibleEpisodesCount).clamp(0, _episodesBatchSize)} Episodes)",
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF6366F1),
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: () {
-                            HapticFeedback.selectionClick();
-                            setState(() {
-                              _visibleEpisodesCount = _episodes.length;
-                            });
-                          },
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: Color(0xFF818CF8)),
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                          child: const Text(
-                            "Show All",
-                            style: TextStyle(
-                              color: Color(0xFF818CF8),
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12.5,
-                            ),
-                          ),
-                        ),
-                      ] else ...[
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              HapticFeedback.selectionClick();
-                              setState(() {
-                                _visibleEpisodesCount = _episodesBatchSize;
-                              });
-                            },
-                            icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 20, color: Colors.white70),
-                            label: const Text(
-                              "Show Less",
-                              style: TextStyle(
-                                color: Colors.white70,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 12.5,
-                              ),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              side: BorderSide(color: AppColors.glassBorder),
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () => _fetchEpisodes(_selectedSeason),
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    label: const Text("Retry", style: TextStyle(fontWeight: FontWeight.w600)),
                   ),
                 ],
               ),
             ),
-          ],
+          ),
       ],
+    );
+  }
+
+  Widget _buildEpisodeCard(FrameXTVEpisode ep) {
+    return InkWell(
+      onTap: () => _playNativeStream(
+        season: _selectedSeason,
+        episode: ep.episodeNumber,
+        episodeTitle: ep.name,
+      ),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.glassBorder),
+        ),
+        child: Row(
+          children: [
+            // Episode Thumbnail with Play icon overlay
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  CachedNetworkImage(
+                    imageUrl: ep.stillUrl,
+                    width: 100,
+                    height: 62,
+                    fit: BoxFit.cover,
+                    memCacheWidth: 220,
+                    memCacheHeight: 140,
+                    filterQuality: FilterQuality.low,
+                    placeholder: (context, url) => Container(
+                      width: 100,
+                      height: 62,
+                      color: AppColors.surfaceLight,
+                    ),
+                    errorWidget: (context, url, error) => Container(
+                      width: 100,
+                      height: 62,
+                      color: AppColors.surfaceLight,
+                      child: Icon(Icons.movie_rounded, color: AppColors.textMuted),
+                    ),
+                  ),
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.65),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 18),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+
+            // Episode Details
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF6366F1).withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          "E${ep.episodeNumber}",
+                          style: const TextStyle(
+                            color: Color(0xFF818CF8),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          ep.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (ep.airDate != null && ep.airDate!.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      ep.airDate!,
+                      style: TextStyle(color: AppColors.textMuted, fontSize: 10.5),
+                    ),
+                  ],
+                  const SizedBox(height: 3),
+                  Text(
+                    ep.overview.isNotEmpty ? ep.overview : "Episode ${ep.episodeNumber}",
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.15),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(Icons.play_arrow_rounded, color: AppColors.primary, size: 20),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEpisodesPaginationCard() {
+    final shownCount = _episodes.length > _visibleEpisodesCount
+        ? _visibleEpisodesCount
+        : _episodes.length;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceLight.withValues(alpha: 0.5),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.glassBorder),
+        ),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  "Showing $shownCount of ${_episodes.length} episodes",
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  "${((shownCount / _episodes.length) * 100).toInt()}%",
+                  style: const TextStyle(
+                    color: Color(0xFF818CF8),
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                value: shownCount / _episodes.length,
+                minHeight: 4,
+                backgroundColor: AppColors.glassBorder,
+                valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF6366F1)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                if (_visibleEpisodesCount < _episodes.length) ...[
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        HapticFeedback.lightImpact();
+                        setState(() {
+                          _visibleEpisodesCount = (_visibleEpisodesCount + _episodesBatchSize)
+                              .clamp(0, _episodes.length);
+                        });
+                      },
+                      icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+                      label: Text(
+                        "Load More (+${(_episodes.length - _visibleEpisodesCount).clamp(0, _episodesBatchSize)} Episodes)",
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF6366F1),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _visibleEpisodesCount = _episodes.length;
+                      });
+                    },
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: Color(0xFF818CF8)),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    child: const Text(
+                      "Show All",
+                      style: TextStyle(
+                        color: Color(0xFF818CF8),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ] else ...[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        setState(() {
+                          _visibleEpisodesCount = _episodesBatchSize;
+                        });
+                      },
+                      icon: Icon(Icons.keyboard_arrow_up_rounded, size: 20, color: AppColors.textSecondary),
+                      label: Text(
+                        "Show Less",
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: BorderSide(color: AppColors.glassBorder),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -45,6 +46,9 @@ class HomePluginSearchView extends StatefulWidget {
   final List<LinkModel> publicLinks;
   final List<AlbumModel> publicAlbums;
   final void Function(LinkModel)? onOpenLink;
+  final double topPadding;
+  final double bottomPadding;
+  final ScrollController? scrollController;
 
   const HomePluginSearchView({
     super.key,
@@ -53,6 +57,9 @@ class HomePluginSearchView extends StatefulWidget {
     required this.publicLinks,
     required this.publicAlbums,
     this.onOpenLink,
+    this.topPadding = 0.0,
+    this.bottomPadding = 40.0,
+    this.scrollController,
   });
 
   @override
@@ -289,44 +296,59 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
         )
         .toList();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+    return CustomScrollView(
+      controller: widget.scrollController,
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600.0),
+      slivers: [
+        if (widget.topPadding > 0)
+          SliverToBoxAdapter(
+            child: SizedBox(height: widget.topPadding),
+          ),
+
         // ── 1. Real-Time Status & Progress Header ──────────────────────────
-        _buildSearchStatusBar(
-          context,
-          theme,
-          activePlugins.length,
-          matchingPlugins.length,
+        SliverToBoxAdapter(
+          child: _buildSearchStatusBar(
+            context,
+            theme,
+            activePlugins.length,
+            matchingPlugins.length,
+          ),
         ),
 
-        const SizedBox(height: 12),
+        const SliverToBoxAdapter(child: SizedBox(height: 12)),
 
         // ── 2. Category & Source Filter Tabs ───────────────────────────────
-        _buildCategoryFilterTabs(
-          context,
-          theme,
-          activePlugins,
+        SliverToBoxAdapter(
+          child: _buildCategoryFilterTabs(
+            context,
+            theme,
+            activePlugins,
+          ),
         ),
 
-        const SizedBox(height: 12),
+        const SliverToBoxAdapter(child: SizedBox(height: 12)),
 
         // ── 3. Installed Plugins Match Tracker Pill List ───────────────────
-        _buildPluginsMatchTracker(
-          context,
-          theme,
-          activePlugins,
+        SliverToBoxAdapter(
+          child: _buildPluginsMatchTracker(
+            context,
+            theme,
+            activePlugins,
+          ),
         ),
 
-        const SizedBox(height: 16),
+        const SliverToBoxAdapter(child: SizedBox(height: 16)),
 
-        // ── 4. Main Results Body: Systematic Sections or Empty State ───────
-        if (!_isAnyPluginStillLoading && _totalAllMatchesCount == 0) ...[
-          // Complete Not Found state across all sources
-          _buildAllNotFoundView(context, theme, activePlugins),
-        ] else ...[
-          // Render systematic categorized sections
-          _buildSystematicResultsSections(
+        // ── 4. Main Results Body: Systematic Sliver Sections or Empty State ──
+        if (!_isAnyPluginStillLoading && _totalAllMatchesCount == 0)
+          SliverToBoxAdapter(
+            child: _buildAllNotFoundView(context, theme, activePlugins),
+          )
+        else ...[
+          ..._buildSystematicResultSlivers(
             context,
             theme,
             activePlugins,
@@ -335,10 +357,14 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
 
           // Collapsible "Sources with 0 matches" summary
           if (noMatchPlugins.isNotEmpty && _selectedFilter == 'all')
-            _buildNoMatchesSummaryCard(context, theme, noMatchPlugins),
+            SliverToBoxAdapter(
+              child: _buildNoMatchesSummaryCard(context, theme, noMatchPlugins),
+            ),
         ],
 
-        const SizedBox(height: 40),
+        SliverToBoxAdapter(
+          child: SizedBox(height: widget.bottomPadding),
+        ),
       ],
     );
   }
@@ -359,23 +385,23 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
       margin: const EdgeInsets.symmetric(horizontal: 12),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF131826) : const Color(0xFFFFFFFF),
+        color: theme.cardBgColor,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: isStillSearching
               ? AppColors.primary.withValues(alpha: 0.4)
               : totalMatches > 0
                   ? const Color(0xFF10B981).withValues(alpha: 0.35)
-                  : theme.glassBorderColor.withValues(alpha: 0.6),
+                  : theme.glassBorderColor.withValues(alpha: 0.7),
           width: 1.0,
         ),
         boxShadow: [
           BoxShadow(
             color: isStillSearching
                 ? AppColors.primary.withValues(alpha: 0.08)
-                : Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+                : Colors.black.withValues(alpha: isDark ? 0.18 : 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -508,14 +534,10 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF1E2538)
-                        : const Color(0xFFF1F5F9),
+                    color: theme.secondaryBackgroundColor,
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: isDark
-                          ? const Color(0xFF2E3852)
-                          : const Color(0xFFE2E8F0),
+                      color: theme.glassBorderColor,
                       width: 0.8,
                     ),
                   ),
@@ -838,13 +860,12 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
     required VoidCallback onTap,
   }) {
     final hasMatches = count > 0;
-    final isDark = !theme.isLightTheme;
 
     final badgeColor = isLoading
-        ? const Color(0xFFF59E0B)
+        ? const Color(0xFFD97706)
         : hasMatches
-            ? const Color(0xFF10B981)
-            : const Color(0xFF64748B);
+            ? const Color(0xFF059669)
+            : theme.textMutedColor;
 
     return AnimatedPressable(
       scaleFactor: 0.94,
@@ -854,17 +875,13 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
           color: isSelected
-              ? badgeColor.withValues(alpha: 0.22)
-              : isDark
-                  ? const Color(0xFF181F30)
-                  : const Color(0xFFF8FAFC),
+              ? badgeColor.withValues(alpha: 0.16)
+              : theme.cardBgColor,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: isSelected
                 ? badgeColor
-                : isDark
-                    ? const Color(0xFF2E3852)
-                    : const Color(0xFFE2E8F0),
+                : theme.glassBorderColor,
             width: isSelected ? 1.3 : 0.8,
           ),
         ),
@@ -934,15 +951,15 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
     );
   }
 
-  // ── 4. Systematic Results Sections ───────────────────────────────────────────
+  // ── 4. Systematic Results Sliver Sections ────────────────────────────────────
 
-  Widget _buildSystematicResultsSections(
+  List<Widget> _buildSystematicResultSlivers(
     BuildContext context,
     ThemeProvider theme,
     List<PluginModel> activePlugins,
     bool isDesktop,
   ) {
-    final List<Widget> sections = [];
+    final List<Widget> slivers = [];
 
     // Filter rules
     final showAll = _selectedFilter == 'all';
@@ -950,8 +967,8 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
 
     // 1. User Cloud Media Section (if matches found)
     if (showUserMedia && _totalUserMediaCount > 0) {
-      sections.add(
-        _buildSectionContainer(
+      slivers.add(
+        _buildSectionSliverGroup(
           context: context,
           theme: theme,
           title: "My Cloud Links & Albums",
@@ -960,7 +977,7 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
           icon: Icons.cloud_done_rounded,
           color: const Color(0xFF0EA5E9),
           onAction: null,
-          child: _buildUserMediaGrid(context, theme, isDesktop),
+          contentSlivers: _buildUserMediaSlivers(context, theme, isDesktop),
         ),
       );
     }
@@ -990,8 +1007,8 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
 
       if (isLoading) {
         // Smooth loading skeleton for in-flight plugin
-        sections.add(
-          _buildPluginLoadingSkeletonSection(
+        slivers.add(
+          _buildPluginLoadingSkeletonSliver(
             context,
             theme,
             plugin,
@@ -1000,8 +1017,8 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
         );
       } else if (results.isNotEmpty) {
         // Plugin Results Section
-        sections.add(
-          _buildSectionContainer(
+        slivers.add(
+          _buildSectionSliverGroup(
             context: context,
             theme: theme,
             title: plugin.cleanDisplayName,
@@ -1011,7 +1028,7 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
             color: _getPluginColor(plugin),
             actionLabel: "Explorer",
             onAction: () => _openPluginExplorer(context, plugin),
-            child: _buildPluginMediaGrid(
+            contentSlivers: _buildPluginMediaSlivers(
               context,
               theme,
               plugin,
@@ -1022,21 +1039,20 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
         );
       } else if (_selectedFilter == plugin.id) {
         // Specific isolated plugin selected, but 0 matches
-        sections.add(
-          _buildSinglePluginNotFound(context, theme, plugin),
+        slivers.add(
+          SliverToBoxAdapter(
+            child: _buildSinglePluginNotFound(context, theme, plugin),
+          ),
         );
       }
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: sections,
-    );
+    return slivers;
   }
 
-  // ── Section Container with Header ───────────────────────────────────────────
+  // ── Sliver Section Container with Header ────────────────────────────────────
 
-  Widget _buildSectionContainer({
+  Widget _buildSectionSliverGroup({
     required BuildContext context,
     required ThemeProvider theme,
     required String title,
@@ -1044,181 +1060,180 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
     required String badgeLabel,
     required IconData icon,
     required Color color,
-    required Widget child,
+    required List<Widget> contentSlivers,
     String? actionLabel,
     VoidCallback? onAction,
   }) {
     final isDark = !theme.isLightTheme;
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 14),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF111624) : const Color(0xFFFFFFFF),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF1E283E) : const Color(0xFFE2E8F0),
-          width: 1.0,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+      sliver: DecoratedSliver(
+        decoration: BoxDecoration(
+          color: theme.cardBgColor,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: theme.glassBorderColor,
+            width: 1.0,
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Section Header (Structured & Compact)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 9),
-            child: Row(
-              children: [
-                // Source Icon Container
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: color.withValues(alpha: 0.4),
-                      width: 0.9,
-                    ),
-                  ),
-                  child: Center(
-                    child: Icon(icon, color: color, size: 15),
-                  ),
-                ),
-                const SizedBox(width: 9),
-
-                // Source Title & Subtitle (Takes remaining available width without clipping)
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          color: theme.textPrimaryColor,
-                          letterSpacing: -0.1,
-                        ),
-                      ),
-                      const SizedBox(height: 1),
-                      Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w500,
-                          color: theme.textSecondaryColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-
-                // Right Side: Match Count Badge + Optional Explorer Action
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.20 : 0.05),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        sliver: SliverMainAxisGroup(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 9),
+                child: Row(
                   children: [
+                    // Source Icon Container
                     Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2.5,
-                      ),
+                      width: 30,
+                      height: 30,
                       decoration: BoxDecoration(
-                        color: color.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(6),
+                        color: color.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: color.withValues(alpha: 0.35),
-                          width: 0.8,
+                          color: color.withValues(alpha: 0.4),
+                          width: 0.9,
                         ),
                       ),
-                      child: Text(
-                        badgeLabel,
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w800,
-                          color: color,
-                        ),
+                      child: Center(
+                        child: Icon(icon, color: color, size: 15),
                       ),
                     ),
-                    if (actionLabel != null && onAction != null) ...[
-                      const SizedBox(width: 6),
-                      AnimatedPressable(
-                        scaleFactor: 0.92,
-                        onTap: onAction,
-                        child: Container(
+                    const SizedBox(width: 9),
+
+                    // Source Title & Subtitle (Takes remaining available width without clipping)
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: theme.textPrimaryColor,
+                              letterSpacing: -0.1,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w500,
+                              color: theme.textSecondaryColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+
+                    // Right Side: Match Count Badge + Optional Explorer Action
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 7,
-                            vertical: 3.5,
+                            vertical: 2.5,
                           ),
                           decoration: BoxDecoration(
                             color: color.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(7),
+                            borderRadius: BorderRadius.circular(6),
                             border: Border.all(
-                              color: color.withValues(alpha: 0.25),
+                              color: color.withValues(alpha: 0.35),
                               width: 0.8,
                             ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                actionLabel,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: color,
-                                ),
-                              ),
-                              const SizedBox(width: 1),
-                              Icon(
-                                Icons.chevron_right_rounded,
-                                size: 12,
-                                color: color,
-                              ),
-                            ],
+                          child: Text(
+                            badgeLabel,
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              color: color,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                        if (actionLabel != null && onAction != null) ...[
+                          const SizedBox(width: 6),
+                          AnimatedPressable(
+                            scaleFactor: 0.92,
+                            onTap: onAction,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: color.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(7),
+                                border: Border.all(
+                                  color: color.withValues(alpha: 0.25),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    actionLabel,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: color,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 1),
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 12,
+                                    color: color,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ],
                 ),
-              ],
+              ),
             ),
-          ),
-
-          Divider(
-            height: 1,
-            thickness: 0.7,
-            color: isDark
-                ? const Color(0xFF1E283E)
-                : const Color(0xFFE2E8F0),
-          ),
-
-          // Content Grid with Systematic Padding
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-            child: child,
-          ),
-        ],
+            SliverToBoxAdapter(
+              child: Divider(
+                height: 1,
+                thickness: 0.7,
+                color: theme.glassBorderColor,
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.all(10),
+              sliver: SliverMainAxisGroup(slivers: contentSlivers),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  // ── Grids for Plugin Media & User Links ──────────────────────────────────────
+  // ── Sliver Grids for Plugin Media & User Links ───────────────────────────────
 
-  Widget _buildPluginMediaGrid(
+  List<Widget> _buildPluginMediaSlivers(
     BuildContext context,
     ThemeProvider theme,
     PluginModel plugin,
@@ -1227,38 +1242,41 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
   ) {
     final crossAxisCount = isDesktop ? 4 : 2;
 
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: items.length,
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: isDesktop ? 0.62 : 0.58,
+    return [
+      SliverGrid(
+        delegate: SliverChildBuilderDelegate(
+          (context, index) {
+            final item = items[index];
+            return PluginFeedCard(
+              key: ValueKey('search_${plugin.id}_${item.id}_$index'),
+              item: item,
+              plugin: plugin,
+              inGrid: true,
+              showPluginBadge: false,
+            );
+          },
+          childCount: items.length,
+          addAutomaticKeepAlives: false,
+        ),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: crossAxisCount,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: isDesktop ? 0.62 : 0.58,
+        ),
       ),
-      itemBuilder: (context, index) {
-        final item = items[index];
-        return PluginFeedCard(
-          item: item,
-          plugin: plugin,
-          inGrid: true,
-          showPluginBadge: false,
-        );
-      },
-    );
+    ];
   }
 
-  Widget _buildUserMediaGrid(
+  List<Widget> _buildUserMediaSlivers(
     BuildContext context,
     ThemeProvider theme,
     bool isDesktop,
   ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (_matchingUserAlbums.isNotEmpty) ...[
-          Padding(
+    return [
+      if (_matchingUserAlbums.isNotEmpty) ...[
+        SliverToBoxAdapter(
+          child: Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
               "Matching Albums (${_matchingUserAlbums.length})",
@@ -1269,24 +1287,32 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
               ),
             ),
           ),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _matchingUserAlbums.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: isDesktop ? 3 : 2,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 0.85,
-            ),
-            itemBuilder: (context, index) {
-              return AlbumCard(album: _matchingUserAlbums[index]);
+        ),
+        SliverGrid(
+          delegate: SliverChildBuilderDelegate(
+            (context, index) {
+              final album = _matchingUserAlbums[index];
+              return AlbumCard(
+                key: ValueKey('search_album_${album.id}'),
+                album: album,
+              );
             },
+            childCount: _matchingUserAlbums.length,
+            addAutomaticKeepAlives: false,
           ),
-          const SizedBox(height: 14),
-        ],
-        if (_matchingUserLinks.isNotEmpty) ...[
-          Padding(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: isDesktop ? 3 : 2,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 0.85,
+          ),
+        ),
+        if (_matchingUserLinks.isNotEmpty)
+          const SliverToBoxAdapter(child: SizedBox(height: 14)),
+      ],
+      if (_matchingUserLinks.isNotEmpty) ...[
+        SliverToBoxAdapter(
+          child: Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
               "Matching Video Links (${_matchingUserLinks.length})",
@@ -1297,32 +1323,32 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
               ),
             ),
           ),
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _matchingUserLinks.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (context, index) {
-              final link = _matchingUserLinks[index];
-              return LinkCard(
-                link: link,
-              );
-            },
-          ),
-        ],
+        ),
+        SliverList.separated(
+          itemCount: _matchingUserLinks.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
+          itemBuilder: (context, index) {
+            final link = _matchingUserLinks[index];
+            return LinkCard(
+              key: ValueKey('search_link_${link.id}'),
+              link: link,
+            );
+          },
+        ),
       ],
-    );
+    ];
   }
 
   // ── Smooth In-Flight Loading Skeleton ────────────────────────────────────────
 
-  Widget _buildPluginLoadingSkeletonSection(
+  Widget _buildPluginLoadingSkeletonSliver(
     BuildContext context,
     ThemeProvider theme,
     PluginModel plugin,
     bool isDesktop,
   ) {
-    return _buildSectionContainer(
+    final crossAxisCount = isDesktop ? 4 : 2;
+    return _buildSectionSliverGroup(
       context: context,
       theme: theme,
       title: plugin.cleanDisplayName,
@@ -1330,18 +1356,21 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
       badgeLabel: "Scanning",
       icon: _getPluginIcon(plugin),
       color: const Color(0xFFF59E0B),
-      child: GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: isDesktop ? 4 : 2,
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: isDesktop ? 4 : 2,
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: isDesktop ? 0.62 : 0.58,
+      contentSlivers: [
+        SliverGrid(
+          delegate: SliverChildBuilderDelegate(
+            (context, index) => const SkeletonPluginFeedCard(),
+            childCount: crossAxisCount,
+            addAutomaticKeepAlives: false,
+          ),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: isDesktop ? 0.62 : 0.58,
+          ),
         ),
-        itemBuilder: (context, index) => const SkeletonPluginFeedCard(),
-      ),
+      ],
     );
   }
 
@@ -1352,12 +1381,11 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
     ThemeProvider theme,
     PluginModel plugin,
   ) {
-    final isDark = !theme.isLightTheme;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF131826) : const Color(0xFFFFFFFF),
+        color: theme.cardBgColor,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: theme.glassBorderColor.withValues(alpha: 0.7),
@@ -1427,16 +1455,14 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
     ThemeProvider theme,
     List<PluginModel> noMatchPlugins,
   ) {
-    final isDark = !theme.isLightTheme;
-
     return Container(
       margin: const EdgeInsets.fromLTRB(14, 0, 14, 16),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F131E) : const Color(0xFFF8FAFC),
+        color: theme.surfaceColor,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isDark ? const Color(0xFF1E2538) : const Color(0xFFE2E8F0),
+          color: theme.glassBorderColor,
         ),
       ),
       child: Column(
@@ -1450,13 +1476,17 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
                 color: theme.textMutedColor,
               ),
               const SizedBox(width: 6),
-              Text(
-                "SOURCES SCANNED WITH NO MATCHES (${noMatchPlugins.length})",
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.6,
-                  color: theme.textMutedColor,
+              Expanded(
+                child: Text(
+                  "SOURCES SCANNED WITH NO MATCHES (${noMatchPlugins.length})",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.6,
+                    color: theme.textMutedColor,
+                  ),
                 ),
               ),
             ],
@@ -1472,10 +1502,12 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
                   vertical: 3.5,
                 ),
                 decoration: BoxDecoration(
-                  color: isDark
-                      ? const Color(0xFF161C2C)
-                      : const Color(0xFFE2E8F0).withValues(alpha: 0.6),
+                  color: theme.secondaryBackgroundColor,
                   borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: theme.glassBorderColor.withValues(alpha: 0.6),
+                    width: 0.7,
+                  ),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -1526,17 +1558,17 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
       margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF131826) : const Color(0xFFFFFFFF),
+        color: theme.cardBgColor,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: theme.glassBorderColor.withValues(alpha: 0.7),
+          color: theme.glassBorderColor.withValues(alpha: 0.8),
           width: 1.1,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 20,
-            offset: const Offset(0, 6),
+            color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.06),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -1605,12 +1637,10 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
             width: double.infinity,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF0F131E) : const Color(0xFFF8FAFC),
+              color: theme.secondaryBackgroundColor,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: isDark
-                    ? const Color(0xFF1E2538)
-                    : const Color(0xFFE2E8F0),
+                color: theme.glassBorderColor,
               ),
             ),
             child: Column(
@@ -1636,14 +1666,10 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
                         vertical: 3.5,
                       ),
                       decoration: BoxDecoration(
-                        color: isDark
-                            ? const Color(0xFF161C2C)
-                            : const Color(0xFFFFFFFF),
+                        color: theme.cardBgColor,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: isDark
-                              ? const Color(0xFF263048)
-                              : const Color(0xFFE2E8F0),
+                          color: theme.glassBorderColor,
                           width: 0.8,
                         ),
                       ),
@@ -1713,9 +1739,9 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
                   ],
                 ),
                 const SizedBox(height: 6),
-                _buildTipBullet("Try broader keywords (e.g. 'Action' or 'Avatar')"),
-                _buildTipBullet("Double check spelling of title or character name"),
-                _buildTipBullet("Browse Plugins Store to install more content providers"),
+                _buildTipBullet(theme, "Try broader keywords (e.g. 'Action' or 'Avatar')"),
+                _buildTipBullet(theme, "Double check spelling of title or character name"),
+                _buildTipBullet(theme, "Browse Plugins Store to install more content providers"),
               ],
             ),
           ),
@@ -1775,17 +1801,24 @@ class _HomePluginSearchViewState extends State<HomePluginSearchView> {
     );
   }
 
-  Widget _buildTipBullet(String text) {
+  Widget _buildTipBullet(ThemeProvider theme, String text) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 3),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text("• ", style: TextStyle(fontSize: 11)),
+          Text(
+            "• ",
+            style: TextStyle(fontSize: 11, color: theme.textSecondaryColor),
+          ),
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(fontSize: 11, height: 1.35),
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.35,
+                color: theme.textSecondaryColor,
+              ),
             ),
           ),
         ],

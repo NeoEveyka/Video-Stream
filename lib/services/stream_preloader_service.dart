@@ -42,7 +42,8 @@ class StreamPreloaderService {
 
     Future.microtask(() async {
       try {
-        await InternetAddress.lookup(hostKey).timeout(
+        final lookupFn = debugLookupOverride ?? InternetAddress.lookup;
+        await lookupFn(hostKey).timeout(
           const Duration(seconds: 4),
         );
         debugPrint("⚡ StreamPreloader: Warmed DNS for $hostKey");
@@ -55,6 +56,10 @@ class StreamPreloaderService {
   static void clear() {
     _primedHosts.clear();
   }
+
+  @visibleForTesting
+  static Future<List<InternetAddress>> Function(String host)?
+      debugLookupOverride;
 
   @visibleForTesting
   static int get primedHostCount => _primedHosts.length;

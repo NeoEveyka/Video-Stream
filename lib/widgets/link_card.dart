@@ -101,17 +101,46 @@ class _LinkCardState extends State<LinkCard> {
     }
   }
 
-  void _checkAndAutoFetchThumbnail() {
-    final existingThumb = widget.link.thumbnailUrl.isNotEmpty
-        ? widget.link.thumbnailUrl
-        : ((widget.link.extractedMp4Url != null &&
-                  widget.link.extractedMp4Url!.isNotEmpty)
-              ? widget.link.extractedMp4Url
-              : null);
+  static bool _isRawVideoOrHtmlUrl(String url, LinkModel link) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return false;
+    final lower = trimmed.toLowerCase();
+    final pathOnly = lower.split('?').first.split('#').first;
+    if (pathOnly.endsWith('.mp4') ||
+        pathOnly.endsWith('.m3u8') ||
+        pathOnly.endsWith('.webm') ||
+        pathOnly.endsWith('.mkv') ||
+        pathOnly.endsWith('.mov') ||
+        pathOnly.endsWith('.avi') ||
+        pathOnly.endsWith('.flv') ||
+        pathOnly.endsWith('.ts') ||
+        pathOnly.endsWith('.html') ||
+        pathOnly.endsWith('.htm') ||
+        pathOnly.endsWith('.php')) {
+      return true;
+    }
+    if (!link.isImage) {
+      if (link.extractedMp4Url != null &&
+          link.extractedMp4Url!.trim().isNotEmpty &&
+          trimmed == link.extractedMp4Url!.trim()) {
+        return true;
+      }
+      if (link.originalUrl.trim().isNotEmpty &&
+          trimmed == link.originalUrl.trim()) {
+        return true;
+      }
+    }
+    return false;
+  }
 
-    setState(() {
-      _liveThumbnailUrl = existingThumb;
-    });
+  void _checkAndAutoFetchThumbnail() {
+    final thumb = widget.link.thumbnailUrl.trim();
+    final String? existingThumb =
+        (thumb.isNotEmpty && !_isRawVideoOrHtmlUrl(thumb, widget.link))
+            ? thumb
+            : null;
+
+    _liveThumbnailUrl = existingThumb;
 
     if (existingThumb == null || existingThumb.isEmpty) {
       _autoFetchLiveThumbnail();
@@ -119,17 +148,20 @@ class _LinkCardState extends State<LinkCard> {
   }
 
   Future<void> _autoFetchLiveThumbnail() async {
-    if (_isAutoFetching || widget.link.originalUrl.isEmpty) return;
+    final requestedUrl = widget.link.originalUrl;
+    if (_isAutoFetching || requestedUrl.isEmpty) return;
     _isAutoFetching = true;
 
     try {
       final result = await UrlExtractorService.extractMediaUrl(
-        widget.link.originalUrl,
+        requestedUrl,
       );
-      if (!mounted) return;
+      if (!mounted || widget.link.originalUrl != requestedUrl) return;
 
       final freshThumb = result.thumbnailUrl;
-      if (freshThumb != null && freshThumb.isNotEmpty) {
+      if (freshThumb != null &&
+          freshThumb.isNotEmpty &&
+          !_isRawVideoOrHtmlUrl(freshThumb, widget.link)) {
         final isCurrentR2 =
             widget.link.thumbnailUrl.contains('r2.cloudflarestorage.com') ||
             widget.link.thumbnailUrl.contains('pub-') ||
@@ -398,19 +430,36 @@ class _LinkCardState extends State<LinkCard> {
         ? 'https://www.google.com/s2/favicons?domain=$domainHost&sz=64'
         : '';
 
-    final rawImageUrl =
+    final String candidateImageUrl =
         (_liveThumbnailUrl != null && _liveThumbnailUrl!.isNotEmpty)
-        ? _liveThumbnailUrl!
-        : (widget.link.thumbnailUrl.isNotEmpty
-              ? widget.link.thumbnailUrl
-              : ((widget.link.extractedMp4Url != null &&
-                        widget.link.extractedMp4Url!.isNotEmpty)
-                    ? widget.link.extractedMp4Url!
-                    : widget.link.originalUrl));
+            ? _liveThumbnailUrl!
+            : (widget.link.thumbnailUrl.isNotEmpty
+                ? widget.link.thumbnailUrl
+                : (widget.link.isImage
+                    ? ((widget.link.extractedMp4Url != null &&
+                            widget.link.extractedMp4Url!.isNotEmpty)
+                        ? widget.link.extractedMp4Url!
+                        : widget.link.originalUrl)
+                    : ''));
 
-    final displayImageUrl = DomainResolverService.isHotPicUrl(rawImageUrl)
+    final String rawImageUrl =
+        (!link.isImage && _isRawVideoOrHtmlUrl(candidateImageUrl, link))
+            ? ''
+            : candidateImageUrl;
+
+    final displayImageUrl = rawImageUrl.isNotEmpty &&
+            DomainResolverService.isHotPicUrl(rawImageUrl)
         ? DomainResolverService.buildHotPicFullUrl(rawImageUrl)
         : rawImageUrl;
+
+    final String? fallbackVideoUrl = !link.isImage
+        ? ((link.extractedMp4Url != null &&
+                link.extractedMp4Url!.trim().isNotEmpty)
+            ? link.extractedMp4Url!.trim()
+            : (link.originalUrl.trim().isNotEmpty
+                ? link.originalUrl.trim()
+                : null))
+        : null;
 
     final watchEntry = WatchHistoryService.getCachedEntry(
       link.id,
@@ -443,6 +492,7 @@ class _LinkCardState extends State<LinkCard> {
     }
 
     final isDarkCard = !theme.isLightTheme;
+    final double cardRadius = inGrid ? 14.0 : 16.0;
     final cardContent = Container(
       margin: EdgeInsets.only(bottom: inGrid ? 0 : 16),
       decoration: BoxDecoration(
@@ -459,7 +509,7 @@ class _LinkCardState extends State<LinkCard> {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(cardRadius),
         border: Border.all(
           color: _isHovered
               ? AppColors.primaryLight.withValues(alpha: 0.9)
@@ -475,21 +525,20 @@ class _LinkCardState extends State<LinkCard> {
         boxShadow: [
           if (_isHovered)
             BoxShadow(
-              color: AppColors.primary.withValues(alpha: 0.28),
-              blurRadius: 20,
-              spreadRadius: 1,
-              offset: const Offset(0, 6),
+              color: AppColors.primary.withValues(alpha: 0.24),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
             )
           else
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.22),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
+              color: Colors.black.withValues(alpha: isDarkCard ? 0.22 : 0.07),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
             ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(cardRadius),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -503,19 +552,17 @@ class _LinkCardState extends State<LinkCard> {
                   // Background Thumbnail Image
                   Container(
                     color: AppColors.surfaceLight,
-                    child: displayImageUrl.isNotEmpty
-                        ? Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              FastNetworkImage(
-                                imageUrl: displayImageUrl,
-                                videoUrl:
-                                    link.extractedMp4Url ?? link.originalUrl,
-                                fit: BoxFit.contain,
-                                showFullWithBlur: true,
-                                memCacheWidth: 1280,
-                              ),
-                            ],
+                    child: (displayImageUrl.isNotEmpty ||
+                            (fallbackVideoUrl != null &&
+                                fallbackVideoUrl.isNotEmpty))
+                        ? FastNetworkImage(
+                            imageUrl: displayImageUrl,
+                            videoUrl: fallbackVideoUrl,
+                            fit: BoxFit.cover,
+                            showFullWithBlur: false,
+                            enhanceQuality: false,
+                            memCacheWidth: inGrid ? 480 : 640,
+                            customPlaceholder: _buildDefaultThumbnail(),
                           )
                         : _buildDefaultThumbnail(),
                   ),
@@ -794,16 +841,9 @@ class _LinkCardState extends State<LinkCard> {
                                     ),
                                     width: 1.0,
                                   ),
-                                  boxShadow: [
+                                  boxShadow: const [
                                     BoxShadow(
-                                      color: AppColors.primary.withValues(
-                                        alpha: 0.28,
-                                      ),
-                                      blurRadius: 6,
-                                      offset: const Offset(0, 1.5),
-                                    ),
-                                    const BoxShadow(
-                                      color: Colors.black45,
+                                      color: Colors.black38,
                                       blurRadius: 4,
                                       offset: Offset(0, 1.5),
                                     ),
@@ -1473,36 +1513,40 @@ class _LinkCardState extends State<LinkCard> {
                                 if (link.category.isNotEmpty &&
                                     link.category != 'Other') ...[
                                   const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 5.5,
-                                      vertical: 1.5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: is18Plus
-                                          ? const Color(0xFFFF1744).withValues(alpha: 0.15)
-                                          : AppColors.surfaceLight.withValues(
-                                              alpha: 0.8,
-                                            ),
-                                      borderRadius: BorderRadius.circular(5),
-                                      border: Border.all(
-                                        color: is18Plus
-                                            ? const Color(0xFFFF1744).withValues(alpha: 0.5)
-                                            : AppColors.glassBorder.withValues(
-                                                alpha: 0.75,
-                                              ),
-                                        width: 0.7,
+                                  Flexible(
+                                    fit: FlexFit.loose,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5.5,
+                                        vertical: 1.5,
                                       ),
-                                    ),
-                                    child: Text(
-                                      link.category,
-                                      maxLines: 1,
-                                      style: TextStyle(
+                                      decoration: BoxDecoration(
                                         color: is18Plus
-                                            ? const Color(0xFFFF5252)
-                                            : AppColors.textSecondary,
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.w600,
+                                            ? const Color(0xFFFF1744).withValues(alpha: 0.15)
+                                            : AppColors.surfaceLight.withValues(
+                                                alpha: 0.8,
+                                              ),
+                                        borderRadius: BorderRadius.circular(5),
+                                        border: Border.all(
+                                          color: is18Plus
+                                              ? const Color(0xFFFF1744).withValues(alpha: 0.5)
+                                              : AppColors.glassBorder.withValues(
+                                                  alpha: 0.75,
+                                                ),
+                                          width: 0.7,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        link.category,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: is18Plus
+                                              ? const Color(0xFFFF5252)
+                                              : AppColors.textSecondary,
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -1523,32 +1567,39 @@ class _LinkCardState extends State<LinkCard> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          children: [
-                            Icon(
-                              link.isPublic
-                                  ? Icons.public_rounded
-                                  : Icons.lock_outline_rounded,
-                              size: 13,
-                              color: link.isPublic
-                                  ? AppColors.primaryLight
-                                  : AppColors.warningYellow,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              link.isPublic
-                                  ? "Public Feed (ON)"
-                                  : "Private Collection",
-                              style: TextStyle(
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Icon(
+                                link.isPublic
+                                    ? Icons.public_rounded
+                                    : Icons.lock_outline_rounded,
+                                size: 13,
                                 color: link.isPublic
                                     ? AppColors.primaryLight
                                     : AppColors.warningYellow,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.bold,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  link.isPublic
+                                      ? "Public Feed (ON)"
+                                      : "Private Collection",
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: link.isPublic
+                                        ? AppColors.primaryLight
+                                        : AppColors.warningYellow,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                        const SizedBox(width: 6),
                         SizedBox(
                           height: 22,
                           child: Switch(
@@ -1613,6 +1664,34 @@ class _LinkCardState extends State<LinkCard> {
   ) {
     final double aspectRatio = link.isPortrait ? 0.68 : (16 / 10);
     final bool is18Plus = ContentFilterUtil.is18PlusLink(link);
+    final String candidateImageUrl =
+        (_liveThumbnailUrl != null && _liveThumbnailUrl!.isNotEmpty)
+            ? _liveThumbnailUrl!
+            : (link.thumbnailUrl.isNotEmpty
+                ? link.thumbnailUrl
+                : (link.isImage
+                    ? ((link.extractedMp4Url != null &&
+                            link.extractedMp4Url!.isNotEmpty)
+                        ? link.extractedMp4Url!
+                        : link.originalUrl)
+                    : ''));
+    final String safeImageUrl =
+        (!link.isImage && _isRawVideoOrHtmlUrl(candidateImageUrl, link))
+            ? ''
+            : candidateImageUrl;
+    final String effectivePinterestImageUrl = safeImageUrl.isNotEmpty &&
+            DomainResolverService.isHotPicUrl(safeImageUrl)
+        ? DomainResolverService.buildHotPicFullUrl(safeImageUrl)
+        : safeImageUrl;
+    final String? fallbackVideoUrl = !link.isImage
+        ? ((link.extractedMp4Url != null &&
+                link.extractedMp4Url!.trim().isNotEmpty)
+            ? link.extractedMp4Url!.trim()
+            : (link.originalUrl.trim().isNotEmpty
+                ? link.originalUrl.trim()
+                : null))
+        : null;
+
     return RepaintBoundary(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1632,9 +1711,17 @@ class _LinkCardState extends State<LinkCard> {
                   color: theme.isLightTheme
                       ? Colors.grey.shade200
                       : const Color(0xFF141724),
+                  border: Border.all(
+                    color: theme.glassBorderColor.withValues(
+                      alpha: theme.isLightTheme ? 0.6 : 0.45,
+                    ),
+                    width: 0.8,
+                  ),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.14),
+                      color: Colors.black.withValues(
+                        alpha: theme.isLightTheme ? 0.08 : 0.16,
+                      ),
                       blurRadius: 6,
                       offset: const Offset(0, 2),
                     ),
@@ -1646,13 +1733,17 @@ class _LinkCardState extends State<LinkCard> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      if (displayImageUrl.isNotEmpty)
+                      if (effectivePinterestImageUrl.isNotEmpty ||
+                          (fallbackVideoUrl != null &&
+                              fallbackVideoUrl.isNotEmpty))
                         FastNetworkImage(
-                          imageUrl: displayImageUrl,
-                          videoUrl: link.extractedMp4Url ?? link.originalUrl,
-                          fit: BoxFit.contain,
-                          showFullWithBlur: true,
-                          memCacheWidth: 720,
+                          imageUrl: effectivePinterestImageUrl,
+                          videoUrl: fallbackVideoUrl,
+                          fit: BoxFit.cover,
+                          showFullWithBlur: false,
+                          enhanceQuality: false,
+                          memCacheWidth: 480,
+                          customPlaceholder: _buildDefaultThumbnail(),
                         )
                       else
                         _buildDefaultThumbnail(),
@@ -1829,8 +1920,10 @@ class _LinkCardState extends State<LinkCard> {
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
-            final linkProv = context.watch<LinkProvider>();
-            final saved = _optimisticBookmarked ?? linkProv.isLinkSaved(currentUserId, link);
+            final isSavedInProvider = ctx.select<LinkProvider, bool>(
+              (p) => p.isLinkSaved(currentUserId, link),
+            );
+            final saved = _optimisticBookmarked ?? isSavedInProvider;
             return Container(
               margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
               padding: const EdgeInsets.all(16),
@@ -1924,7 +2017,7 @@ class _LinkCardState extends State<LinkCard> {
                           final nextState = !saved;
                           setState(() => _optimisticBookmarked = nextState);
                           setSheetState(() {});
-                          context.read<LinkProvider>().toggleBookmarkLink(currentUserId, link);
+                          ctx.read<LinkProvider>().toggleBookmarkLink(currentUserId, link);
                           InAppNotification.show(
                             context,
                             title: nextState ? "Saved to Library" : "Removed from Library",
